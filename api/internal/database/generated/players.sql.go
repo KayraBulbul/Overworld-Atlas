@@ -7,120 +7,74 @@ package database
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const getPageOfPlayers = `-- name: GetPageOfPlayers :many
-SELECT player_id, minecraft_id, username, created_at, updated_at
-FROM players
-ORDER BY username ASC
-LIMIT $1 OFFSET $2
-`
-
-type GetPageOfPlayersParams struct {
-	Limit  int32 `json:"limit"`
-	Offset int32 `json:"offset"`
-}
-
-func (q *Queries) GetPageOfPlayers(ctx context.Context, arg GetPageOfPlayersParams) ([]Player, error) {
-	rows, err := q.db.Query(ctx, getPageOfPlayers, arg.Limit, arg.Offset)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Player
-	for rows.Next() {
-		var i Player
-		if err := rows.Scan(
-			&i.PlayerID,
-			&i.MinecraftID,
-			&i.Username,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const getPlayerByUsername = `-- name: GetPlayerByUsername :one
-SELECT player_id, minecraft_id, username, created_at, updated_at
-FROM players
-WHERE username = $1
-`
-
-func (q *Queries) GetPlayerByUsername(ctx context.Context, username string) (Player, error) {
-	row := q.db.QueryRow(ctx, getPlayerByUsername, username)
-	var i Player
-	err := row.Scan(
-		&i.PlayerID,
-		&i.MinecraftID,
-		&i.Username,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getPlayerCount = `-- name: GetPlayerCount :one
-SELECT COUNT(*)
-FROM players
-`
-
-func (q *Queries) GetPlayerCount(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, getPlayerCount)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const getSearchPlayerCount = `-- name: GetSearchPlayerCount :one
+const countPlayers = `-- name: CountPlayers :one
 SELECT COUNT(*)
 FROM players
 WHERE strpos(LOWER(username::text), LOWER($1::text)) > 0
 `
 
-func (q *Queries) GetSearchPlayerCount(ctx context.Context, search string) (int64, error) {
-	row := q.db.QueryRow(ctx, getSearchPlayerCount, search)
+func (q *Queries) CountPlayers(ctx context.Context, search string) (int64, error) {
+	row := q.db.QueryRow(ctx, countPlayers, search)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
-const searchPageOfPlayers = `-- name: SearchPageOfPlayers :many
-SELECT player_id, minecraft_id, username, created_at, updated_at
+const getPlayerByUsername = `-- name: GetPlayerByUsername :one
+SELECT
+  minecraft_id,
+  username
+FROM players
+WHERE username = $1
+`
+
+type GetPlayerByUsernameRow struct {
+	MinecraftID pgtype.UUID `json:"minecraft_id"`
+	Username    string      `json:"username"`
+}
+
+func (q *Queries) GetPlayerByUsername(ctx context.Context, username string) (GetPlayerByUsernameRow, error) {
+	row := q.db.QueryRow(ctx, getPlayerByUsername, username)
+	var i GetPlayerByUsernameRow
+	err := row.Scan(&i.MinecraftID, &i.Username)
+	return i, err
+}
+
+const listPlayersPage = `-- name: ListPlayersPage :many
+SELECT
+  minecraft_id,
+  username
 FROM players
 WHERE strpos(LOWER(username::text), LOWER($3::text)) > 0
 ORDER BY username ASC
 LIMIT $1 OFFSET $2
 `
 
-type SearchPageOfPlayersParams struct {
+type ListPlayersPageParams struct {
 	Limit  int32  `json:"limit"`
 	Offset int32  `json:"offset"`
 	Search string `json:"search"`
 }
 
-func (q *Queries) SearchPageOfPlayers(ctx context.Context, arg SearchPageOfPlayersParams) ([]Player, error) {
-	rows, err := q.db.Query(ctx, searchPageOfPlayers, arg.Limit, arg.Offset, arg.Search)
+type ListPlayersPageRow struct {
+	MinecraftID pgtype.UUID `json:"minecraft_id"`
+	Username    string      `json:"username"`
+}
+
+func (q *Queries) ListPlayersPage(ctx context.Context, arg ListPlayersPageParams) ([]ListPlayersPageRow, error) {
+	rows, err := q.db.Query(ctx, listPlayersPage, arg.Limit, arg.Offset, arg.Search)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Player
+	var items []ListPlayersPageRow
 	for rows.Next() {
-		var i Player
-		if err := rows.Scan(
-			&i.PlayerID,
-			&i.MinecraftID,
-			&i.Username,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
+		var i ListPlayersPageRow
+		if err := rows.Scan(&i.MinecraftID, &i.Username); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

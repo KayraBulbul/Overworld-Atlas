@@ -1,6 +1,11 @@
 -- name: GetStoryBySlug :one
 SELECT
-  s.*,
+  s.slug,
+  s.title,
+  s.excerpt,
+  s.body,
+  s.published_at,
+  s.updated_at,
   p.minecraft_id,
   p.username
 FROM stories AS s
@@ -10,7 +15,10 @@ WHERE s.slug = $1 AND s.is_published = TRUE;
 
 -- name: GetPageOfStories :many
 SELECT
-  s.*,
+  s.slug,
+  s.title,
+  s.excerpt,
+  s.published_at,
   p.minecraft_id,
   p.username
 FROM stories AS s

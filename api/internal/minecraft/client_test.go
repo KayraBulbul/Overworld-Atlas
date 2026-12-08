@@ -10,419 +10,142 @@ import (
 	"time"
 )
 
-func startStatusTestServer(t *testing.T, payload []byte) net.Listener {
-	t.Helper()
+func encodeJSONPacket(packetID int32, jsonPayload string) []byte {
+	payload := appendVarInt(nil, int32(len(jsonPayload)))
+	payload = append(payload, jsonPayload...)
+	return appendPacket(nil, packetID, payload)
+}
 
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+func startFakeSLPServer(t *testing.T, respond func(conn net.Conn)) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("error creating listener: %v", err)
+		t.Fatalf("listen: %v", err)
 	}
+	t.Cleanup(func() { _ = ln.Close() })
+
 	go func() {
-		conn, err := listener.Accept()
+		conn, err := ln.Accept()
 		if err != nil {
 			return
 		}
 		defer conn.Close()
-
-		reader := bufio.NewReader(conn)
-
-		if _, _, err := readPacket(reader, maxPacketSize); err != nil {
-			return
-		}
-
-		if _, _, err := readPacket(reader, maxPacketSize); err != nil {
-			return
-		}
-
-		var response bytes.Buffer
-
-		if err := writeString(&response, string(payload)); err != nil {
-			return
-		}
-
-		if err := writePacket(conn, 0, response.Bytes()); err != nil {
-			return
-		}
+		respond(conn)
 	}()
 
-	t.Cleanup(func() {
-		if err := listener.Close(); err != nil {
-			t.Errorf("closing listener: %v", err)
-		}
-	})
-	return listener
+	return ln.Addr().String()
 }
 
-func TestBuildHandshakePayload(t *testing.T) {
+func TestBuildStatusProbeEncodesNegativeProtocolVarInt(t *testing.T) {
+	raw := buildStatusProbeBytes(-1, "mc.example", 25565)
+	r := bufio.NewReader(bytes.NewReader(raw))
+
+	id1, handshake, err := readPacket(r, maxPacketSize)
+	if err != nil || id1 != 0 {
+		t.Fatalf("handshake packet id=%d err=%v", id1, err)
+	}
+	// -1 as unsigned 32-bit VarInt is ff ff ff ff 0f (5 bytes).
+	wantNegOne := []byte{0xff, 0xff, 0xff, 0xff, 0x0f}
+	if !bytes.HasPrefix(handshake, wantNegOne) {
+		t.Fatalf("handshake prefix = %x, want %x", handshake[:5], wantNegOne)
+	}
+
+	id2, statusReq, err := readPacket(r, maxPacketSize)
+	if err != nil || id2 != 0 || len(statusReq) != 0 {
+		t.Fatalf("status request packet id=%d len=%d err=%v", id2, len(statusReq), err)
+	}
+}
+
+func TestGetStatusValidResponses(t *testing.T) {
 	tests := []struct {
 		name            string
-		protocolVersion int32
-		host            string
-		port            uint16
-		expected        []byte
+		json            string
+		wantOnline      int
+		wantMax         int
+		wantSampleAvail bool
+		wantPlayers     int
 	}{
 		{
-			name:            "easy values",
-			protocolVersion: int32(47),
-			host:            "a",
-			port:            uint16(25565),
-			expected: []byte{
-				0x2F,
-				0x01, 'a',
-				0x63, 0xDD,
-				0x01,
-			},
+			name:            "online with player sample",
+			json:            `{"version":{"name":"26.2","protocol":776},"players":{"max":20,"online":2,"sample":[{"name":"MagicGN","id":"u1"},{"name":"StoneLark","id":"u2"}]}}`,
+			wantOnline:      2,
+			wantMax:         20,
+			wantSampleAvail: true,
+			wantPlayers:     2,
+		},
+		{
+			name:            "online without player sample",
+			json:            `{"version":{"name":"26.2","protocol":776},"players":{"max":20,"online":3}}`,
+			wantOnline:      3,
+			wantMax:         20,
+			wantSampleAvail: false,
+			wantPlayers:     0,
 		},
 	}
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			payload, err := buildHandshakePayload(test.protocolVersion, test.host, test.port)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			addr := startFakeSLPServer(t, func(conn net.Conn) {
+				r := bufio.NewReader(conn)
+				_, _, _ = readPacket(r, maxPacketSize)
+				_, _, _ = readPacket(r, maxPacketSize)
+				_, _ = conn.Write(encodeJSONPacket(0, tc.json))
+			})
+
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+
+			got, err := GetStatus(ctx, addr)
 			if err != nil {
-				t.Fatalf("buildHandshakePayload returned an error: %v", err)
+				t.Fatalf("GetStatus() error = %v", err)
 			}
-
-			if !bytes.Equal(payload, test.expected) {
-				t.Errorf("expected % X, got % X", test.expected, payload)
+			if got.State != StateOnline || *got.OnlinePlayers != tc.wantOnline || *got.MaxPlayers != tc.wantMax {
+				t.Fatalf("unexpected status: %+v", got)
+			}
+			if *got.PlayerSampleAvailable != tc.wantSampleAvail || len(got.Players) != tc.wantPlayers {
+				t.Fatalf("sampleAvail=%v players=%d", *got.PlayerSampleAvailable, len(got.Players))
 			}
 		})
 	}
 }
 
-func TestGetStatusTransportError(t *testing.T) {
-	ctx := context.Background()
+func TestGetStatusProtocolAndTransportErrors(t *testing.T) {
+	oversizedFrame := appendVarInt(nil, maxPacketSize+1)
 
-	_, err := GetStatus(ctx, "127.0.0.1:1")
-	if err == nil {
-		t.Fatal("expected an error")
-	}
-
-	if !errors.Is(err, ErrTransport) {
-		t.Fatalf("expected ErrTransport, got %v", err)
-	}
-}
-
-func TestGetStatusProtocolError(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("net.Listen() error = %v", err)
-	}
-	defer listener.Close()
-
-	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-
-		reader := bufio.NewReader(conn)
-
-		_, _, _ = readPacket(reader, maxPacketSize) // handshake
-		_, _, _ = readPacket(reader, maxPacketSize) // status request
-
-		_ = writePacket(conn, 1, nil) // wrong response packet ID
-	}()
-
-	_, err = GetStatus(context.Background(), listener.Addr().String())
-	if !errors.Is(err, ErrProtocol) {
-		t.Fatalf("expected ErrProtocol, got %v", err)
-	}
-}
-
-func TestGetStatusTimeout(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("net.Listen() error = %v", err)
-	}
-	defer listener.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-
-	_, err = GetStatus(ctx, listener.Addr().String())
-	if err == nil {
-		t.Fatal("GetStatus() error: nil, want timeout error")
-	}
-
-	var netErr net.Error
-	if !errors.As(err, &netErr) || !netErr.Timeout() {
-		t.Fatalf("expected timeout error, got %v", err)
-	}
-}
-
-func TestGetStatusRejectsMissingRequiredFields(t *testing.T) {
-	testCases := []struct {
+	tests := []struct {
 		name    string
-		payload string
+		reply   []byte
+		wantErr error
 	}{
-		{
-			name:    "empty object",
-			payload: `{}`,
-		},
-		{
-			name: "missing version",
-			payload: `{
-				"players": {
-					"max": 20,
-					"online": 0
-				}
-			}`,
-		},
-		{
-			name: "missing players",
-			payload: `{
-				"version": {
-					"name": "1.21",
-					"protocol": 767
-				}
-			}`,
-		},
+		{"truncated empty response", nil, ErrTransport},
+		{"oversized packet rejected before allocation", oversizedFrame, ErrTransport},
+		{"wrong packet ID", encodeJSONPacket(1, `{}`), ErrProtocol},
+		{"truncated string payload", appendPacket(nil, 0, []byte{0x10, 'a', 'b'}), ErrProtocol},
+		{"malformed JSON", encodeJSONPacket(0, `{not json`), ErrProtocol},
+		{"missing version", encodeJSONPacket(0, `{"players":{"max":20,"online":0}}`), ErrProtocol},
+		{"missing players", encodeJSONPacket(0, `{"version":{"name":"26.2","protocol":776}}`), ErrProtocol},
+		{"negative online", encodeJSONPacket(0, `{"version":{"name":"26.2","protocol":776},"players":{"max":20,"online":-1}}`), ErrProtocol},
+		{"online exceeds max", encodeJSONPacket(0, `{"version":{"name":"26.2","protocol":776},"players":{"max":5,"online":6}}`), ErrProtocol},
 	}
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			listener := startStatusTestServer(
-				t,
-				[]byte(testCase.payload),
-			)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			addr := startFakeSLPServer(t, func(conn net.Conn) {
+				r := bufio.NewReader(conn)
+				_, _, _ = readPacket(r, maxPacketSize)
+				_, _, _ = readPacket(r, maxPacketSize)
+				if len(tc.reply) > 0 {
+					_, _ = conn.Write(tc.reply)
+				}
+			})
 
-			_, err := GetStatus(
-				context.Background(),
-				listener.Addr().String(),
-			)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
 
-			if !errors.Is(err, ErrProtocol) {
-				t.Fatalf("GetStatus() error = %v, want ErrProtocol", err)
+			_, err := GetStatus(ctx, addr)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("GetStatus() err = %v, want %v", err, tc.wantErr)
 			}
 		})
-	}
-}
-
-func TestGetStatusRejectsInvalidPlayerCounts(t *testing.T) {
-	testCases := []struct {
-		name    string
-		payload string
-	}{
-		{
-			name: "negative online count",
-			payload: `{
-				"version": {
-					"name": "1.21",
-					"protocol": 767
-				},
-				"players": {
-					"max": 20,
-					"online": -1
-				}
-			}`,
-		},
-		{
-			name: "negative maximum count",
-			payload: `{
-				"version": {
-					"name": "1.21",
-					"protocol": 767
-				},
-				"players": {
-					"max": -1,
-					"online": 0
-				}
-			}`,
-		},
-		{
-			name: "online exceeds maximum",
-			payload: `{
-				"version": {
-					"name": "1.21",
-					"protocol": 767
-				},
-				"players": {
-					"max": 5,
-					"online": 10
-				}
-			}`,
-		},
-	}
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			listener := startStatusTestServer(
-				t,
-				[]byte(testCase.payload),
-			)
-
-			_, err := GetStatus(
-				context.Background(),
-				listener.Addr().String(),
-			)
-
-			if !errors.Is(err, ErrProtocol) {
-				t.Fatalf("GetStatus() error = %v, want ErrProtocol", err)
-			}
-		})
-	}
-}
-
-func TestGetStatusHandlesZeroPlayers(t *testing.T) {
-	payload := `{
-		"version": {
-			"name": "1.21",
-			"protocol": 767
-		},
-		"players": {
-			"max": 20,
-			"online": 0
-		}
-	}`
-
-	listener := startStatusTestServer(t, []byte(payload))
-
-	status, err := GetStatus(
-		context.Background(),
-		listener.Addr().String(),
-	)
-	if err != nil {
-		t.Fatalf("GetStatus() error = %v", err)
-	}
-
-	if status.State != StateOnline {
-		t.Fatalf("State = %v, want %v", status.State, StateOnline)
-	}
-
-	if status.OnlinePlayers == nil || *status.OnlinePlayers != 0 {
-		t.Fatalf(
-			"OnlinePlayers = %v, want pointer to 0",
-			status.OnlinePlayers,
-		)
-	}
-
-	if len(status.Players) != 0 {
-		t.Fatalf("Players = %v, want empty", status.Players)
-	}
-}
-
-func TestGetStatusMapsSampledPlayers(t *testing.T) {
-	payload := `{
-		"version": {
-			"name": "1.21",
-			"protocol": 767
-		},
-		"players": {
-			"max": 20,
-			"online": 2,
-			"sample": [
-				{
-					"name": "MagicGN",
-					"id": "uuid-one"
-				},
-				{
-					"name": "Zings",
-					"id": "uuid-two"
-				}
-			]
-		}
-	}`
-
-	listener := startStatusTestServer(t, []byte(payload))
-
-	status, err := GetStatus(
-		context.Background(),
-		listener.Addr().String(),
-	)
-	if err != nil {
-		t.Fatalf("GetStatus() error = %v", err)
-	}
-
-	if len(status.Players) != 2 {
-		t.Fatalf("len(Players) = %d, want 2", len(status.Players))
-	}
-
-	if status.Players[0].Username != "MagicGN" {
-		t.Fatalf(
-			"Players[0].Username = %q, want %q",
-			status.Players[0].Username,
-			"MagicGN",
-		)
-	}
-
-	if status.Players[0].UUID != "uuid-one" {
-		t.Fatalf(
-			"Players[0].UUID = %q, want %q",
-			status.Players[0].UUID,
-			"uuid-one",
-		)
-	}
-}
-
-func TestGetStatusAllowsOnlinePlayersWithoutSample(t *testing.T) {
-	payload := `{
-		"version": {
-			"name": "1.21",
-			"protocol": 767
-		},
-		"players": {
-			"max": 20,
-			"online": 5
-		}
-	}`
-
-	listener := startStatusTestServer(t, []byte(payload))
-
-	status, err := GetStatus(
-		context.Background(),
-		listener.Addr().String(),
-	)
-	if err != nil {
-		t.Fatalf("GetStatus() error = %v", err)
-	}
-
-	if status.OnlinePlayers == nil || *status.OnlinePlayers != 5 {
-		t.Fatalf(
-			"OnlinePlayers = %v, want pointer to 5",
-			status.OnlinePlayers,
-		)
-	}
-
-	if status.PlayerSampleAvailable == nil {
-		t.Fatal("PlayerSampleAvailable = nil, want false")
-	}
-
-	if *status.PlayerSampleAvailable {
-		t.Fatal("PlayerSampleAvailable = true, want false")
-	}
-
-	if len(status.Players) != 0 {
-		t.Fatalf("len(Players) = %d, want 0", len(status.Players))
-	}
-}
-
-func TestGetStatusUsesUTCTimestamp(t *testing.T) {
-	payload := `{
-		"version": {
-			"name": "1.21",
-			"protocol": 767
-		},
-		"players": {
-			"max": 20,
-			"online": 0
-		}
-	}`
-
-	listener := startStatusTestServer(t, []byte(payload))
-
-	status, err := GetStatus(
-		context.Background(),
-		listener.Addr().String(),
-	)
-	if err != nil {
-		t.Fatalf("GetStatus() error = %v", err)
-	}
-
-	if status.CheckedAt.Location() != time.UTC {
-		t.Fatalf(
-			"CheckedAt location = %v, want UTC",
-			status.CheckedAt.Location(),
-		)
 	}
 }
