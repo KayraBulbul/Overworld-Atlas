@@ -1,5 +1,4 @@
 import brandLogo from '../../assets/branding/overworld-atlas-logo.webp'
-import { tw } from '../../styles/tailwindStyles'
 import { useRef, useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { useAccessPreview } from '../../features/access/accessContext'
@@ -25,7 +24,7 @@ export function SiteHeader() {
 
   return (
     <header
-      className={tw('site-header')}
+      className="site-header"
       onKeyDown={(event) => {
         if (event.key === 'Escape' && isMenuOpen) {
           setIsMenuOpen(false)
@@ -33,10 +32,10 @@ export function SiteHeader() {
         }
       }}
     >
-      <div className={tw('header-inner')}>
-        <Link className={tw('brand')} to="/" onClick={closeMenu}>
+      <div className="header-inner">
+        <Link className="brand" to="/" onClick={closeMenu}>
           <img
-            className={tw('brand-logo')}
+            className="brand-logo"
             src={brandLogo}
             alt="Overworld Atlas"
             width={288}
@@ -46,7 +45,7 @@ export function SiteHeader() {
 
         <button
           ref={menuButtonRef}
-          className={tw('menu-button')}
+          className="menu-button"
           type="button"
           aria-label={
             isMenuOpen ? 'Close navigation menu' : 'Open navigation menu'
@@ -57,7 +56,7 @@ export function SiteHeader() {
         >
           <span aria-hidden="true">{isMenuOpen ? 'Close' : 'Menu'}</span>
           <span
-            className={tw('menu-lines')}
+            className="menu-lines"
             data-open={isMenuOpen}
             aria-hidden="true"
           />
@@ -65,7 +64,7 @@ export function SiteHeader() {
 
         <nav
           id="primary-navigation"
-          className={tw('primary-navigation')}
+          className="primary-navigation"
           aria-label="Primary navigation"
           data-open={isMenuOpen}
         >
@@ -80,7 +79,7 @@ export function SiteHeader() {
             </NavLink>
           ))}
           <button
-            className={tw('nav-join')}
+            className="nav-join"
             type="button"
             onClick={() => {
               closeMenu()
@@ -91,10 +90,10 @@ export function SiteHeader() {
           </button>
         </nav>
 
-        <div className={tw('header-actions')}>
+        <div className="header-actions">
           <ThemeToggle />
           <button
-            className={tw('login-button')}
+            className="login-button"
             type="button"
             onClick={openLoginPreview}
           >

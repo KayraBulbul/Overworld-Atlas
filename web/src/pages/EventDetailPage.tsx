@@ -4,7 +4,6 @@ import { formatEventFullDate, formatEventTimeRange } from '../api/dateTime'
 import { ContentState } from '../components/content/ContentState'
 import { useEvent } from '../features/events/useEvents'
 import { PlayerHead } from '../features/server-status/PlayerHead'
-import { tw } from '../styles/tailwindStyles'
 
 const statusLabels = {
   upcoming: 'Upcoming',
@@ -26,8 +25,8 @@ export function EventDetailPage() {
     eventQuery.error instanceof ApiError && eventQuery.error.status === 404
 
   return (
-    <section className={tw('page-shell page-content')} aria-label="Event">
-      <Link className={tw('detail-back-link')} to="/events">
+    <section className="page-shell page-content" aria-label="Event">
+      <Link className="detail-back-link" to="/events">
         <span aria-hidden="true">&lt;-</span> Back to events
       </Link>
 
@@ -38,14 +37,14 @@ export function EventDetailPage() {
           message="Retrieving event details from the community calendar."
         />
       ) : isNotFound && !eventQuery.data ? (
-        <div className={tw('archive-empty')} role="status">
-          <p className={tw('eyebrow')}>404 / Not found</p>
+        <div className="archive-empty" role="status">
+          <p className="eyebrow">404 / Not found</p>
           <strong>Event not found</strong>
           <p>
             This event does not exist or is not currently published on the
             public calendar.
           </p>
-          <Link className={tw('text-link')} to="/events">
+          <Link className="text-link" to="/events">
             Return to the event calendar
           </Link>
         </div>
@@ -58,19 +57,19 @@ export function EventDetailPage() {
           onAction={() => void eventQuery.refetch()}
         />
       ) : (
-        <article className={tw('detail-article')}>
-          <header className={tw('detail-header')}>
-            <p className={tw('eyebrow')}>
+        <article className="detail-article">
+          <header className="detail-header">
+            <p className="eyebrow">
               <span
-                className={tw('event-status-badge')}
+                className="event-status-badge"
                 data-status={eventQuery.data.status}
               >
                 {statusLabels[eventQuery.data.status]}
               </span>
             </p>
             <h1>{eventQuery.data.title}</h1>
-            <div className={tw('detail-meta-bar')}>
-              <div className={tw('detail-person')}>
+            <div className="detail-meta-bar">
+              <div className="detail-person">
                 <PlayerHead uuid={eventQuery.data.organiser.minecraftId} />
                 <div>
                   <span>Organised by</span>
@@ -81,7 +80,7 @@ export function EventDetailPage() {
           </header>
 
           <time
-            className={tw('detail-schedule')}
+            className="detail-schedule"
             dateTime={eventQuery.data.startDate}
           >
             <strong>{formatEventFullDate(eventQuery.data.startDate)}</strong>
@@ -94,7 +93,7 @@ export function EventDetailPage() {
             </span>
           </time>
 
-          <div className={tw('detail-body')}>
+          <div className="detail-body">
             {splitParagraphs(eventQuery.data.description).map(
               (paragraph, index) => (
                 <p key={index}>{paragraph}</p>

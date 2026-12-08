@@ -5,7 +5,6 @@ import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
 import { PaginationNav } from '../components/content/PaginationNav'
 import { prefetchStory, useStories } from '../features/stories/useStories'
-import { tw } from '../styles/tailwindStyles'
 
 const storiesPageSize = 12
 const storyTones = ['river', 'forest', 'ember', 'stone'] as const
@@ -46,10 +45,7 @@ export function StoriesPage() {
         description="Build journals, travel logs, and records of the moments worth remembering."
         note="Published entries are ordered newest first from the Overworld Atlas archive."
       />
-      <section
-        className={tw('page-shell page-content')}
-        aria-label="Story archive"
-      >
+      <section className="page-shell page-content" aria-label="Story archive">
         {storiesQuery.isPending ? (
           <ContentState
             kind="loading"
@@ -65,15 +61,15 @@ export function StoriesPage() {
             onAction={() => void storiesQuery.refetch()}
           />
         ) : isOutOfRangePage ? (
-          <div className={tw('archive-empty')} role="status">
-            <p className={tw('eyebrow')}>Archive status</p>
+          <div className="archive-empty" role="status">
+            <p className="eyebrow">Archive status</p>
             <strong>Page {page} is out of range</strong>
             <p>
               There are no published stories on this page. Return to the first
               page of the archive.
             </p>
             <button
-              className={tw('content-state-action')}
+              className="content-state-action"
               type="button"
               onClick={() => handlePageChange(1)}
             >
@@ -81,8 +77,8 @@ export function StoriesPage() {
             </button>
           </div>
         ) : stories.length === 0 ? (
-          <div className={tw('archive-empty')} role="status">
-            <p className={tw('eyebrow')}>Archive status</p>
+          <div className="archive-empty" role="status">
+            <p className="eyebrow">Archive status</p>
             <strong>No stories published yet</strong>
             <p>
               Field notes, expedition logs, and build journals will appear here
@@ -91,26 +87,26 @@ export function StoriesPage() {
           </div>
         ) : (
           <>
-            <div className={tw('story-archive')}>
+            <div className="story-archive">
               {stories.map((story, index) => {
                 const entryNumber = pageOffset + index + 1
                 const tone = storyTones[(entryNumber - 1) % storyTones.length]
 
                 return (
                   <article
-                    className={tw('story-archive-entry')}
+                    className="story-archive-entry"
                     data-testid="story-archive-entry"
                     key={story.slug}
                   >
                     <div
-                      className={tw('story-artwork story-artwork-large')}
+                      className="story-artwork story-artwork-large"
                       data-tone={tone}
                       aria-hidden="true"
                     >
                       <span>{String(entryNumber).padStart(2, '0')}</span>
                     </div>
                     <div>
-                      <p className={tw('story-meta')}>
+                      <p className="story-meta">
                         By {story.author.username} /{' '}
                         {story.publishedAt ? (
                           <time dateTime={story.publishedAt}>
@@ -122,7 +118,7 @@ export function StoriesPage() {
                       </p>
                       <h2>
                         <Link
-                          className={tw('editorial-heading-link')}
+                          className="editorial-heading-link"
                           to={`/stories/${encodeURIComponent(story.slug)}`}
                           onMouseEnter={() =>
                             prefetchStory(queryClient, story.slug)
@@ -134,7 +130,7 @@ export function StoriesPage() {
                       </h2>
                       <p>{story.excerpt}</p>
                       <Link
-                        className={tw('read-more-link')}
+                        className="read-more-link"
                         to={`/stories/${encodeURIComponent(story.slug)}`}
                         onMouseEnter={() =>
                           prefetchStory(queryClient, story.slug)

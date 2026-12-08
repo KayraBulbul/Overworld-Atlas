@@ -1,5 +1,3 @@
-import { tw } from '../../styles/tailwindStyles'
-
 type PaginationNavProps = {
   page: number
   totalPages: number
@@ -22,20 +20,20 @@ export function PaginationNav({
   }
 
   return (
-    <nav className={tw('pagination-nav')} aria-label={label}>
+    <nav className="pagination-nav" aria-label={label}>
       <button
-        className={tw('pagination-button')}
+        className="pagination-button"
         type="button"
         disabled={!hasPrevious}
         onClick={() => onPageChange(Math.max(1, page - 1))}
       >
         Previous
       </button>
-      <p className={tw('pagination-summary')}>
+      <p className="pagination-summary">
         Page {page} of {Math.max(totalPages, 1)}
       </p>
       <button
-        className={tw('pagination-button')}
+        className="pagination-button"
         type="button"
         disabled={!hasNext}
         onClick={() => onPageChange(page + 1)}

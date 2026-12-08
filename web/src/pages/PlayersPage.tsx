@@ -7,7 +7,6 @@ import { usePlayers } from '../features/players/usePlayers'
 import { PlayerHead } from '../features/server-status/PlayerHead'
 import { getServerStatusPresentation } from '../features/server-status/serverStatusPresentation'
 import { useServerStatus } from '../features/server-status/useServerStatus'
-import { tw } from '../styles/tailwindStyles'
 
 const playersPageSize = 12
 
@@ -88,17 +87,17 @@ export function PlayersPage() {
         note="Live online indicators appear only for players positively identified in the server's current status sample; absence from that sample does not mean someone is offline."
       />
       <section
-        className={tw('page-shell page-content')}
+        className="page-shell page-content"
         aria-label="Community player directory"
       >
         <div
-          className={tw('directory-status-banner')}
+          className="directory-status-banner"
           role="status"
           aria-busy={statusQuery.isPending ? true : undefined}
         >
           <p>
             <span
-              className={tw('status-pip')}
+              className="status-pip"
               data-state={status.tone}
               aria-hidden="true"
             />
@@ -107,13 +106,13 @@ export function PlayersPage() {
           <span>{status.statusDetail ?? status.reportedPlayerCount}</span>
         </div>
 
-        <div className={tw('directory-search')}>
+        <div className="directory-search">
           <form
-            className={tw('directory-search-form')}
+            className="directory-search-form"
             role="search"
             onSubmit={handleSearchSubmit}
           >
-            <label className={tw('visually-hidden')} htmlFor="player-search">
+            <label className="visually-hidden" htmlFor="player-search">
               Search players by Minecraft username
             </label>
             <input
@@ -124,12 +123,12 @@ export function PlayersPage() {
               defaultValue={activeSearch}
               placeholder="Search Minecraft username..."
             />
-            <button className={tw('directory-search-button')} type="submit">
+            <button className="directory-search-button" type="submit">
               Search
             </button>
             {activeSearch.length > 0 ? (
               <button
-                className={tw('directory-search-clear')}
+                className="directory-search-clear"
                 type="button"
                 onClick={handleClearSearch}
               >
@@ -138,7 +137,7 @@ export function PlayersPage() {
             ) : null}
           </form>
           {playersQuery.isSuccess ? (
-            <span className={tw('pagination-summary')}>
+            <span className="pagination-summary">
               {totalItems} {totalItems === 1 ? 'player' : 'players'}
               {activeSearch ? ` matching "${activeSearch}"` : ' recorded'}
             </span>
@@ -160,15 +159,15 @@ export function PlayersPage() {
             onAction={() => void playersQuery.refetch()}
           />
         ) : isOutOfRangePage ? (
-          <div className={tw('archive-empty')} role="status">
-            <p className={tw('eyebrow')}>Directory status</p>
+          <div className="archive-empty" role="status">
+            <p className="eyebrow">Directory status</p>
             <strong>Page {page} is out of range</strong>
             <p>
               There are no player entries on this page. Return to the first page
               of the directory.
             </p>
             <button
-              className={tw('content-state-action')}
+              className="content-state-action"
               type="button"
               onClick={() => updateParams(1, activeSearch)}
             >
@@ -176,8 +175,8 @@ export function PlayersPage() {
             </button>
           </div>
         ) : players.length === 0 ? (
-          <div className={tw('archive-empty')} role="status">
-            <p className={tw('eyebrow')}>Directory status</p>
+          <div className="archive-empty" role="status">
+            <p className="eyebrow">Directory status</p>
             <strong>
               {activeSearch
                 ? 'No matching players found'
@@ -190,7 +189,7 @@ export function PlayersPage() {
             </p>
             {activeSearch ? (
               <button
-                className={tw('content-state-action')}
+                className="content-state-action"
                 type="button"
                 onClick={handleClearSearch}
               >
@@ -200,7 +199,7 @@ export function PlayersPage() {
           </div>
         ) : (
           <>
-            <div className={tw('player-ledger')}>
+            <div className="player-ledger">
               {players.map((player, index) => {
                 const isConfirmedOnline =
                   confirmedOnlineUuids.has(normalizeUuid(player.minecraftId)) ||
@@ -208,15 +207,15 @@ export function PlayersPage() {
 
                 return (
                   <article
-                    className={tw('player-record')}
+                    className="player-record"
                     data-testid="player-record"
                     key={player.minecraftId}
                   >
-                    <span className={tw('record-number')} aria-hidden="true">
+                    <span className="record-number" aria-hidden="true">
                       {String(pageOffset + index + 1).padStart(2, '0')}
                     </span>
                     <PlayerHead uuid={player.minecraftId} size="large" />
-                    <div className={tw('player-identity')}>
+                    <div className="player-identity">
                       <h2>{player.username}</h2>
                       <p>
                         {isConfirmedOnline
@@ -225,11 +224,9 @@ export function PlayersPage() {
                       </p>
                     </div>
                     {isConfirmedOnline ? (
-                      <p className={tw('player-presence')}>Online now</p>
+                      <p className="player-presence">Online now</p>
                     ) : (
-                      <p className={tw('player-directory-role')}>
-                        Directory member
-                      </p>
+                      <p className="player-directory-role">Directory member</p>
                     )}
                   </article>
                 )

@@ -1,4 +1,3 @@
-import { tw } from '../../styles/tailwindStyles'
 import { useTheme } from './themeContext'
 
 export function ThemeToggle() {
@@ -7,7 +6,7 @@ export function ThemeToggle() {
 
   return (
     <button
-      className={tw('icon-button')}
+      className="icon-button"
       type="button"
       aria-label={`Switch to ${nextTheme} mode`}
       aria-pressed={theme === 'dark'}

@@ -4,7 +4,6 @@ import { formatStoryDate } from '../api/dateTime'
 import { ContentState } from '../components/content/ContentState'
 import { PlayerHead } from '../features/server-status/PlayerHead'
 import { useStory } from '../features/stories/useStories'
-import { tw } from '../styles/tailwindStyles'
 
 function splitParagraphs(body: string) {
   return body
@@ -20,8 +19,8 @@ export function StoryDetailPage() {
     storyQuery.error instanceof ApiError && storyQuery.error.status === 404
 
   return (
-    <section className={tw('page-shell page-content')} aria-label="Story">
-      <Link className={tw('detail-back-link')} to="/stories">
+    <section className="page-shell page-content" aria-label="Story">
+      <Link className="detail-back-link" to="/stories">
         <span aria-hidden="true">&lt;-</span> Back to stories
       </Link>
 
@@ -32,14 +31,14 @@ export function StoryDetailPage() {
           message="Retrieving this entry from the Overworld Atlas archive."
         />
       ) : isNotFound && !storyQuery.data ? (
-        <div className={tw('archive-empty')} role="status">
-          <p className={tw('eyebrow')}>404 / Not found</p>
+        <div className="archive-empty" role="status">
+          <p className="eyebrow">404 / Not found</p>
           <strong>Story not found</strong>
           <p>
             This story does not exist or is not currently published in the
             public archive.
           </p>
-          <Link className={tw('text-link')} to="/stories">
+          <Link className="text-link" to="/stories">
             Return to the story archive
           </Link>
         </div>
@@ -52,9 +51,9 @@ export function StoryDetailPage() {
           onAction={() => void storyQuery.refetch()}
         />
       ) : (
-        <article className={tw('detail-article')}>
-          <header className={tw('detail-header')}>
-            <p className={tw('eyebrow')}>
+        <article className="detail-article">
+          <header className="detail-header">
+            <p className="eyebrow">
               Field note /{' '}
               {storyQuery.data.publishedAt ? (
                 <time dateTime={storyQuery.data.publishedAt}>
@@ -65,8 +64,8 @@ export function StoryDetailPage() {
               )}
             </p>
             <h1>{storyQuery.data.title}</h1>
-            <div className={tw('detail-meta-bar')}>
-              <div className={tw('detail-person')}>
+            <div className="detail-meta-bar">
+              <div className="detail-person">
                 <PlayerHead uuid={storyQuery.data.author.minecraftId} />
                 <div>
                   <span>Written by</span>
@@ -77,10 +76,10 @@ export function StoryDetailPage() {
           </header>
 
           {storyQuery.data.excerpt ? (
-            <p className={tw('detail-excerpt')}>{storyQuery.data.excerpt}</p>
+            <p className="detail-excerpt">{storyQuery.data.excerpt}</p>
           ) : null}
 
-          <div className={tw('detail-body')}>
+          <div className="detail-body">
             {splitParagraphs(storyQuery.data.body).map((paragraph, index) => (
               <p key={index}>{paragraph}</p>
             ))}

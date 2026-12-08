@@ -8,8 +8,7 @@
     "build": "tsc -b && vite build",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check:styles": "node scripts/check-tailwind-boundary.mjs",
-    "lint": "oxlint && npm run check:styles",
+    "lint": "oxlint",
     "test": "vitest run",
     "typecheck": "tsc -b",
     "preview": "vite preview"
@@ -22,7 +21,6 @@
     "react-router-dom": "7.18.2"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.3",
     "@testing-library/jest-dom": "^7.0.0",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
@@ -33,7 +31,6 @@
     "jsdom": "^26.1.0",
     "oxlint": "^1.71.0",
     "prettier": "^3.9.6",
-    "tailwindcss": "^4.3.3",
     "typescript": "~6.0.2",
     "vite": "^8.1.1",
     "vitest": "^4.1.10"

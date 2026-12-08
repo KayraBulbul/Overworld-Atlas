@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { tw } from '../../styles/tailwindStyles'
 import { buildPlayerHeadUrl, playerHeadFallbackUrl } from './serverStatusApi'
 
 type PlayerHeadProps = {
@@ -16,14 +15,12 @@ export function PlayerHead({ uuid, size = 'compact' }: PlayerHeadProps) {
 
   return (
     <span
-      className={tw(
-        size === 'large'
-          ? 'player-avatar player-avatar-large'
-          : 'player-avatar',
-      )}
+      className={
+        size === 'large' ? 'player-avatar player-avatar-large' : 'player-avatar'
+      }
     >
       <img
-        className={tw('player-head-image')}
+        className="player-head-image"
         src={usingFallback ? playerHeadFallbackUrl : buildPlayerHeadUrl(uuid)}
         alt=""
         width={size === 'large' ? 72 : 42}
