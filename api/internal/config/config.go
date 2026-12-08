@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -84,6 +85,10 @@ func Load() (Config, error) {
 	}
 	if len(missing) > 0 {
 		return Config{}, fmt.Errorf("missing required environment variables: %s", strings.Join(missing, ", "))
+	}
+
+	if port, err := strconv.ParseUint(cfg.MinecraftServerPort, 10, 16); err != nil || port == 0 {
+		return Config{}, fmt.Errorf("MINECRAFT_SERVER_PORT must be a valid TCP port (1-65535), got %q", cfg.MinecraftServerPort)
 	}
 
 	return cfg, nil

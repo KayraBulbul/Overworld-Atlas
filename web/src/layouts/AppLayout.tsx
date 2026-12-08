@@ -8,7 +8,7 @@ export function AppLayout() {
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
-      <ScrollRestoration getKey={(location) => location.pathname} />
+      <ScrollRestoration />
       <SiteHeader />
       <main id="main-content">
         <Outlet />

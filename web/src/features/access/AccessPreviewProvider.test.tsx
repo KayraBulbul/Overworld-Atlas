@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { useAccessPreview } from './accessContext'
 import { AccessPreviewProvider } from './AccessPreviewProvider'
 
@@ -29,11 +29,28 @@ describe('AccessPreviewProvider', () => {
       </AccessPreviewProvider>,
     )
 
-    await user.click(screen.getByRole('button', { name: 'Open application' }))
+    const openButton = screen.getByRole('button', { name: 'Open application' })
+    await user.click(openButton)
 
-    expect(
-      screen.getByRole('dialog', { name: 'Request passage' }),
-    ).toBeInTheDocument()
+    const dialog = screen.getByRole('dialog', { name: 'Request passage' })
+    expect(dialog).toBeInTheDocument()
+
+    // Clicking inside the dialog's padded box must keep the dialog open.
+    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue({
+      left: 100,
+      top: 100,
+      right: 500,
+      bottom: 500,
+      width: 400,
+      height: 400,
+      x: 100,
+      y: 100,
+      toJSON: () => ({}),
+    })
+    fireEvent.pointerDown(dialog, { clientX: 110, clientY: 110 })
+    fireEvent.click(dialog, { clientX: 110, clientY: 110 })
+    expect(dialog).toBeInTheDocument()
+
     await user.type(
       screen.getByLabelText('Minecraft Java username'),
       'PreviewPlayer',
@@ -52,6 +69,7 @@ describe('AccessPreviewProvider', () => {
     expect(
       screen.queryByRole('dialog', { name: 'Request passage' }),
     ).not.toBeInTheDocument()
+    expect(openButton).toHaveFocus()
   })
 
   it('opens a separate login preview without application fields', async () => {

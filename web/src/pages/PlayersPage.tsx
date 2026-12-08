@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react'
+import { useEffect, useRef, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
@@ -7,7 +7,7 @@ import { usePlayers } from '../features/players/usePlayers'
 import { PlayerHead } from '../features/server-status/PlayerHead'
 import { getServerStatusPresentation } from '../features/server-status/serverStatusPresentation'
 import { useServerStatus } from '../features/server-status/useServerStatus'
-import { parsePageParam } from '../hooks/usePageParam'
+import { parsePageParam } from '../api/pageParam'
 
 const playersPageSize = 12
 
@@ -19,6 +19,14 @@ export function PlayersPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const page = parsePageParam(searchParams.get('page'))
   const activeSearch = (searchParams.get('search') ?? '').trim()
+  const searchInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const input = searchInputRef.current
+    if (input && input.value.trim() !== activeSearch) {
+      input.value = activeSearch
+    }
+  }, [activeSearch])
 
   const playersQuery = usePlayers({
     page,
@@ -51,7 +59,7 @@ export function PlayersPage() {
     if (trimmed.length > 0) {
       next.set('search', trimmed)
     }
-    setSearchParams(next)
+    setSearchParams(next, { preventScrollReset: true })
   }
 
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
@@ -109,7 +117,7 @@ export function PlayersPage() {
               Search players by Minecraft username
             </label>
             <input
-              key={activeSearch}
+              ref={searchInputRef}
               id="player-search"
               type="search"
               name="search"
@@ -129,7 +137,7 @@ export function PlayersPage() {
               </button>
             ) : null}
           </form>
-          {playersQuery.isSuccess ? (
+          {playersQuery.isSuccess && !playersQuery.isPlaceholderData ? (
             <span className="pagination-summary">
               {totalItems} {totalItems === 1 ? 'player' : 'players'}
               {activeSearch ? ` matching "${activeSearch}"` : ' recorded'}

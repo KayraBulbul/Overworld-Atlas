@@ -70,14 +70,14 @@
     border: 1px solid var(--border-strong);
     background: var(--surface-strong);
     color: var(--text);
+    box-shadow: 10px 10px 0 rgb(0 0 0 / 24%);
+    animation: dialog-in 180ms ease-out;
 
     &::backdrop {
       background: rgb(19 17 15 / 72%);
       backdrop-filter: blur(3px);
       animation: overlay-in 160ms ease-out;
     }
-    box-shadow: 10px 10px 0 rgb(0 0 0 / 24%);
-    animation: dialog-in 180ms ease-out;
 
     & h2 {
       max-width: 12ch;

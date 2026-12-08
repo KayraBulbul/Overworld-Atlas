@@ -69,7 +69,7 @@ func (p *PlayerHandler) GetPlayersPageHandler(w http.ResponseWriter, r *http.Req
 }
 
 func (p *PlayerHandler) GetPlayerByUsernameHandler(w http.ResponseWriter, r *http.Request) {
-	username := r.PathValue("username")
+	username := strings.TrimSpace(r.PathValue("username"))
 
 	dbPlayer, err := p.queries.GetPlayerByUsername(r.Context(), username)
 	if errors.Is(err, pgx.ErrNoRows) {

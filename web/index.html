@@ -36,6 +36,9 @@
           }
           document.documentElement.dataset.theme = t
           document.documentElement.style.colorScheme = t
+          var meta = document.querySelector('meta[name="theme-color"]')
+          if (meta)
+            meta.setAttribute('content', t === 'dark' ? '#1c1d1d' : '#e8dfd0')
         } catch (e) {}
       })()
     </script>

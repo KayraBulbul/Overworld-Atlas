@@ -6,7 +6,7 @@ Project status, planning, and session history are tracked with [Trail](https://g
 
 ## Stack
 
-- **Frontend (`web/`)**: React, TypeScript, Vite, React Router, TanStack Query, Tailwind CSS
+- **Frontend (`web/`)**: React, TypeScript, Vite, React Router, TanStack Query, modern nested CSS
 - **Backend (`api/`)**: Go, Chi, `pgx/v5`, `sqlc`, Goose, `log/slog`
 - **Database**: PostgreSQL (local Docker Compose for development; Neon Sydney for production)
 
@@ -40,6 +40,8 @@ make web
 
 Stop PostgreSQL with `make db-down`.
 
+In development, Vite proxies `/api` to `http://localhost:8080`. In production, either serve `/api` through a same-origin reverse proxy or set `VITE_API_BASE_URL` on the web build and `CORS_ALLOWED_ORIGIN` on the Go API to match the web origin.
+
 ## API Endpoints (`/api/v1`)
 
 - `GET /api/v1/health` — Internal API health check (independent of PostgreSQL and Minecraft)
@@ -65,4 +67,4 @@ Run all frontend and backend checks:
 make check
 ```
 
-This runs Prettier formatting checks, oxlint, Tailwind style-boundary checks, TypeScript type checking, Vitest tests, Vite production build, `gofmt`, `go vet`, `go test`, and the Go server build.
+This runs Prettier formatting checks, oxlint, TypeScript type checking, Vitest tests, Vite production build, `gofmt`, `go vet`, `go test -race` (including PostgreSQL integration tests when `TEST_DATABASE_URL` is set), and the Go server build.

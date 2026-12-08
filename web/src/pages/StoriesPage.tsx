@@ -5,7 +5,7 @@ import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
 import { PaginationNav } from '../components/content/PaginationNav'
 import { prefetchStory, useStories } from '../features/stories/useStories'
-import { parsePageParam } from '../hooks/usePageParam'
+import { parsePageParam } from '../api/pageParam'
 
 const storiesPageSize = 12
 const storyTones = ['river', 'forest', 'ember', 'stone'] as const
@@ -26,7 +26,7 @@ export function StoriesPage() {
     if (nextPage > 1) {
       next.set('page', String(nextPage))
     }
-    setSearchParams(next)
+    setSearchParams(next, { preventScrollReset: true })
   }
 
   return (

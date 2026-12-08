@@ -4,6 +4,10 @@ import { ThemeContext } from './themeContext'
 import type { Theme } from './themeContext'
 
 const storageKey = 'theme'
+const themeColors: Record<Theme, string> = {
+  light: '#e8dfd0',
+  dark: '#1c1d1d',
+}
 
 function resolveInitialTheme(): Theme {
   try {
@@ -32,6 +36,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     document.documentElement.style.colorScheme = theme
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', themeColors[theme])
   }, [theme])
 
   return (
@@ -39,15 +46,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       value={{
         theme,
         toggleTheme: () => {
-          setTheme((currentTheme) => {
-            const nextTheme = currentTheme === 'light' ? 'dark' : 'light'
-            try {
-              window.localStorage.setItem(storageKey, nextTheme)
-            } catch {
-              // Ignore storage write errors.
-            }
-            return nextTheme
-          })
+          const nextTheme = theme === 'light' ? 'dark' : 'light'
+          try {
+            window.localStorage.setItem(storageKey, nextTheme)
+          } catch {
+            // Ignore storage write errors.
+          }
+          setTheme(nextTheme)
         },
       }}
     >

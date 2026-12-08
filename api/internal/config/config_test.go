@@ -52,4 +52,17 @@ func TestLoadDefaultsAndValidation(t *testing.T) {
 			t.Fatalf("Load() error = %v, want duration validation error", err)
 		}
 	})
+
+	t.Run("rejects invalid minecraft port", func(t *testing.T) {
+		t.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/db")
+		t.Setenv("MINECRAFT_SERVER_HOST", "mc.example.com")
+		t.Setenv("MINECRAFT_SERVER_PORT", "not-a-port")
+		t.Setenv("MINECRAFT_QUERY_TIMEOUT", "3s")
+		t.Setenv("MINECRAFT_QUERY_TTL", "15s")
+
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "MINECRAFT_SERVER_PORT") {
+			t.Fatalf("Load() error = %v, want port validation error", err)
+		}
+	})
 }

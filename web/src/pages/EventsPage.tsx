@@ -8,7 +8,7 @@ import type {
   EventsPage as EventsPageData,
 } from '../features/events/eventsApi'
 import { useEvents } from '../features/events/useEvents'
-import { parsePageParam } from '../hooks/usePageParam'
+import { parsePageParam } from '../api/pageParam'
 
 const eventsPageSize = 12
 
@@ -40,7 +40,7 @@ export function EventsPage() {
     } else {
       next.delete(paramName)
     }
-    setSearchParams(next)
+    setSearchParams(next, { preventScrollReset: true })
   }
 
   const hasOngoing = (ongoingQuery.data?.events.length ?? 0) > 0
