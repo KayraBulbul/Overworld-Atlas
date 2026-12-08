@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import type { FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
@@ -27,7 +27,6 @@ export function PlayersPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const page = parsePageParam(searchParams.get('page'))
   const activeSearch = (searchParams.get('search') ?? '').trim()
-  const [searchInput, setSearchInput] = useState(activeSearch)
 
   const playersQuery = usePlayers({
     page,
@@ -39,7 +38,7 @@ export function PlayersPage() {
     statusQuery.data,
     statusQuery.isPending
       ? 'loading'
-      : statusQuery.isError
+      : statusQuery.isError && !statusQuery.data
         ? 'error'
         : 'success',
   )
@@ -65,17 +64,19 @@ export function PlayersPage() {
 
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    updateParams(1, searchInput)
+    const raw = new FormData(event.currentTarget).get('search')
+    updateParams(1, typeof raw === 'string' ? raw : '')
   }
 
   function handleClearSearch() {
-    setSearchInput('')
     updateParams(1, '')
   }
 
   const players = playersQuery.data?.players ?? []
   const totalItems = playersQuery.data?.totalItems ?? 0
-  const pageOffset = (page - 1) * playersPageSize
+  const displayedPage = playersQuery.data?.page ?? page
+  const pageOffset = (displayedPage - 1) * playersPageSize
+  const isOutOfRangePage = players.length === 0 && page > 1
 
   return (
     <>
@@ -116,11 +117,11 @@ export function PlayersPage() {
               Search players by Minecraft username
             </label>
             <input
+              key={activeSearch}
               id="player-search"
               type="search"
               name="search"
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
+              defaultValue={activeSearch}
               placeholder="Search Minecraft username..."
             />
             <button className={tw('directory-search-button')} type="submit">
@@ -150,7 +151,7 @@ export function PlayersPage() {
             title="Loading player directory"
             message="Fetching the persistent community roster."
           />
-        ) : playersQuery.isError ? (
+        ) : playersQuery.isError && !playersQuery.data ? (
           <ContentState
             kind="error"
             title="Unable to load player directory"
@@ -158,6 +159,22 @@ export function PlayersPage() {
             actionLabel="Try again"
             onAction={() => void playersQuery.refetch()}
           />
+        ) : isOutOfRangePage ? (
+          <div className={tw('archive-empty')} role="status">
+            <p className={tw('eyebrow')}>Directory status</p>
+            <strong>Page {page} is out of range</strong>
+            <p>
+              There are no player entries on this page. Return to the first page
+              of the directory.
+            </p>
+            <button
+              className={tw('content-state-action')}
+              type="button"
+              onClick={() => updateParams(1, activeSearch)}
+            >
+              Return to page 1
+            </button>
+          </div>
         ) : players.length === 0 ? (
           <div className={tw('archive-empty')} role="status">
             <p className={tw('eyebrow')}>Directory status</p>

@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { tw } from '../styles/tailwindStyles'
 import { Link } from 'react-router-dom'
 import {
@@ -13,9 +14,10 @@ import { useEvents } from '../features/events/useEvents'
 import { PlayerHead } from '../features/server-status/PlayerHead'
 import { getServerStatusPresentation } from '../features/server-status/serverStatusPresentation'
 import { useServerStatus } from '../features/server-status/useServerStatus'
-import { useStories } from '../features/stories/useStories'
+import { prefetchStory, useStories } from '../features/stories/useStories'
 
 export function HomePage() {
+  const queryClient = useQueryClient()
   const { openJoinPreview } = useAccessPreview()
   const statusQuery = useServerStatus()
   const storiesQuery = useStories({ page: 1, pageSize: 3 })
@@ -29,12 +31,12 @@ export function HomePage() {
     statusQuery.data,
     statusQuery.isPending
       ? 'loading'
-      : statusQuery.isError
+      : statusQuery.isError && !statusQuery.data
         ? 'error'
         : 'success',
   )
   const onlinePlayers = status.confirmedPlayers.slice(0, 4)
-  const recentStories = storiesQuery.data?.stories.slice(0, 3) ?? []
+  const recentStories = storiesQuery.data?.stories ?? []
   const featuredEvent = nextEventQuery.data?.events[0] ?? null
 
   return (
@@ -80,6 +82,12 @@ export function HomePage() {
             <img
               className={tw('settlement-image')}
               src={siteContent.settlement.imageSrc}
+              srcSet={siteContent.settlement.imageSrcSet}
+              sizes={siteContent.settlement.imageSizes}
+              width={siteContent.settlement.imageWidth}
+              height={siteContent.settlement.imageHeight}
+              fetchPriority="high"
+              decoding="async"
               alt={siteContent.settlement.imageAlt}
             />
             <span
@@ -220,7 +228,7 @@ export function HomePage() {
                 <p className={tw('home-feed-empty')}>
                   Loading recent stories from the archive...
                 </p>
-              ) : storiesQuery.isError ? (
+              ) : storiesQuery.isError && !storiesQuery.data ? (
                 <ContentState
                   kind="error"
                   title="Stories unavailable"
@@ -257,6 +265,10 @@ export function HomePage() {
                         <Link
                           className={tw('editorial-heading-link')}
                           to={`/stories/${encodeURIComponent(story.slug)}`}
+                          onMouseEnter={() =>
+                            prefetchStory(queryClient, story.slug)
+                          }
+                          onFocus={() => prefetchStory(queryClient, story.slug)}
                         >
                           {story.title}
                         </Link>
@@ -295,7 +307,7 @@ export function HomePage() {
                       View event calendar
                     </Link>
                   </>
-                ) : nextEventQuery.isError ? (
+                ) : nextEventQuery.isError && !nextEventQuery.data ? (
                   <>
                     <h2 id="events-title">Calendar unavailable</h2>
                     <p className={tw('featured-event-description')}>

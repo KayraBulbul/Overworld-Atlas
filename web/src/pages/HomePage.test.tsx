@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { siteContent } from '../content/siteContent'
 import { AccessPreviewProvider } from '../features/access/AccessPreviewProvider'
 import { renderWithQueryClient } from '../test/renderWithQueryClient'
 import { onlineStatusPayload } from '../test/serverStatusFixtures'
@@ -126,11 +127,14 @@ describe('HomePage', () => {
         .getByRole('heading', { name: 'Overworld Atlas Mountain' })
         .closest('.home-hero'),
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole('img', {
-        name: /a path through overworld atlas mountain/i,
-      }),
-    ).toHaveAttribute('src', '/images/settlements/featured_settlement.webp')
+    const heroImage = screen.getByRole('img', {
+      name: /a path through overworld atlas mountain/i,
+    })
+    expect(heroImage).toHaveAttribute('src', siteContent.settlement.imageSrc)
+    expect(heroImage).toHaveAttribute(
+      'srcset',
+      siteContent.settlement.imageSrcSet,
+    )
     expect(screen.getByText('-1129, 119, 1030')).toBeInTheDocument()
     expect(screen.getByText('The promised land')).toBeInTheDocument()
     expect(await screen.findAllByTestId('player-preview')).toHaveLength(4)

@@ -49,7 +49,7 @@ describe('server status API', () => {
       state: 'online',
     })
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:8080/api/v1/server/status',
+      '/api/v1/server/status',
       expect.objectContaining({
         headers: { Accept: 'application/json' },
         signal: controller.signal,

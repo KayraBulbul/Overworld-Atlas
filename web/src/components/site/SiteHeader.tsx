@@ -1,3 +1,4 @@
+import brandLogo from '../../assets/branding/overworld-atlas-logo.webp'
 import { tw } from '../../styles/tailwindStyles'
 import { useRef, useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
@@ -36,8 +37,10 @@ export function SiteHeader() {
         <Link className={tw('brand')} to="/" onClick={closeMenu}>
           <img
             className={tw('brand-logo')}
-            src="/images/branding/overworld-atlas-logo.png"
+            src={brandLogo}
             alt="Overworld Atlas"
+            width={288}
+            height={163}
           />
         </Link>
 

@@ -1,9 +1,10 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { formatStoryDate } from '../api/dateTime'
 import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
 import { PaginationNav } from '../components/content/PaginationNav'
-import { useStories } from '../features/stories/useStories'
+import { prefetchStory, useStories } from '../features/stories/useStories'
 import { tw } from '../styles/tailwindStyles'
 
 const storiesPageSize = 12
@@ -18,12 +19,15 @@ function parsePageParam(raw: string | null) {
 }
 
 export function StoriesPage() {
+  const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const page = parsePageParam(searchParams.get('page'))
   const storiesQuery = useStories({ page, pageSize: storiesPageSize })
 
   const stories = storiesQuery.data?.stories ?? []
-  const pageOffset = (page - 1) * storiesPageSize
+  const displayedPage = storiesQuery.data?.page ?? page
+  const pageOffset = (displayedPage - 1) * storiesPageSize
+  const isOutOfRangePage = stories.length === 0 && page > 1
 
   function handlePageChange(nextPage: number) {
     const next = new URLSearchParams()
@@ -52,7 +56,7 @@ export function StoriesPage() {
             title="Loading story archive"
             message="Fetching published stories from the Overworld Atlas archive."
           />
-        ) : storiesQuery.isError ? (
+        ) : storiesQuery.isError && !storiesQuery.data ? (
           <ContentState
             kind="error"
             title="Unable to load stories"
@@ -60,6 +64,22 @@ export function StoriesPage() {
             actionLabel="Try again"
             onAction={() => void storiesQuery.refetch()}
           />
+        ) : isOutOfRangePage ? (
+          <div className={tw('archive-empty')} role="status">
+            <p className={tw('eyebrow')}>Archive status</p>
+            <strong>Page {page} is out of range</strong>
+            <p>
+              There are no published stories on this page. Return to the first
+              page of the archive.
+            </p>
+            <button
+              className={tw('content-state-action')}
+              type="button"
+              onClick={() => handlePageChange(1)}
+            >
+              Return to page 1
+            </button>
+          </div>
         ) : stories.length === 0 ? (
           <div className={tw('archive-empty')} role="status">
             <p className={tw('eyebrow')}>Archive status</p>
@@ -104,6 +124,10 @@ export function StoriesPage() {
                         <Link
                           className={tw('editorial-heading-link')}
                           to={`/stories/${encodeURIComponent(story.slug)}`}
+                          onMouseEnter={() =>
+                            prefetchStory(queryClient, story.slug)
+                          }
+                          onFocus={() => prefetchStory(queryClient, story.slug)}
                         >
                           {story.title}
                         </Link>
@@ -112,6 +136,10 @@ export function StoriesPage() {
                       <Link
                         className={tw('read-more-link')}
                         to={`/stories/${encodeURIComponent(story.slug)}`}
+                        onMouseEnter={() =>
+                          prefetchStory(queryClient, story.slug)
+                        }
+                        onFocus={() => prefetchStory(queryClient, story.slug)}
                       >
                         Read story <span aria-hidden="true">-&gt;</span>
                       </Link>

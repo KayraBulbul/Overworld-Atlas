@@ -1,4 +1,4 @@
-const defaultApiBaseUrl = 'http://localhost:8080/api/v1'
+const defaultApiBaseUrl = '/api/v1'
 
 export type PaginationMeta = {
   page: number

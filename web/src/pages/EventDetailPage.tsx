@@ -37,7 +37,7 @@ export function EventDetailPage() {
           title="Loading event"
           message="Retrieving event details from the community calendar."
         />
-      ) : isNotFound ? (
+      ) : isNotFound && !eventQuery.data ? (
         <div className={tw('archive-empty')} role="status">
           <p className={tw('eyebrow')}>404 / Not found</p>
           <strong>Event not found</strong>
@@ -49,7 +49,7 @@ export function EventDetailPage() {
             Return to the event calendar
           </Link>
         </div>
-      ) : eventQuery.isError ? (
+      ) : eventQuery.isError && !eventQuery.data ? (
         <ContentState
           kind="error"
           title="Unable to load event"

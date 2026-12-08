@@ -31,7 +31,7 @@ export function StoryDetailPage() {
           title="Loading story"
           message="Retrieving this entry from the Overworld Atlas archive."
         />
-      ) : isNotFound ? (
+      ) : isNotFound && !storyQuery.data ? (
         <div className={tw('archive-empty')} role="status">
           <p className={tw('eyebrow')}>404 / Not found</p>
           <strong>Story not found</strong>
@@ -43,7 +43,7 @@ export function StoryDetailPage() {
             Return to the story archive
           </Link>
         </div>
-      ) : storyQuery.isError ? (
+      ) : storyQuery.isError && !storyQuery.data ? (
         <ContentState
           kind="error"
           title="Unable to load story"

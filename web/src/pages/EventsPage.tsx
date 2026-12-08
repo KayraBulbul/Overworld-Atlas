@@ -145,7 +145,7 @@ function EventSection({
           title={`Loading ${title.toLowerCase()}`}
           message="Checking the Overworld Atlas calendar."
         />
-      ) : isError ? (
+      ) : isError && !data ? (
         <ContentState
           kind="error"
           title={`Unable to load ${title.toLowerCase()}`}
@@ -153,6 +153,21 @@ function EventSection({
           actionLabel="Try again"
           onAction={onRetry}
         />
+      ) : events.length === 0 && data && data.page > 1 && onPageChange ? (
+        <div className={tw('archive-empty')} role="status">
+          <p className={tw('eyebrow')}>Calendar status</p>
+          <strong>Page {data.page} is out of range</strong>
+          <p>
+            There are no events listed on this page. Return to the first page.
+          </p>
+          <button
+            className={tw('content-state-action')}
+            type="button"
+            onClick={() => onPageChange(1)}
+          >
+            Return to page 1
+          </button>
+        </div>
       ) : events.length === 0 ? (
         <div className={tw('archive-empty')} role="status">
           <p className={tw('eyebrow')}>Calendar status</p>

@@ -9,16 +9,17 @@ import {
 } from './useServerStatus'
 
 describe('server status query policy', () => {
-  it('uses one stable key and the approved refresh behaviour', () => {
+  it('uses one stable key and bounded polling without outage retry storms', () => {
     const options = serverStatusQueryOptions()
 
     expect(options.queryKey).toBe(serverStatusQueryKey)
     expect(options.refetchInterval).toEqual(expect.any(Function))
     expect(options.refetchOnWindowFocus).toBe(true)
     expect(options.staleTime).toBe(serverStatusStaleTime)
+    expect(options.retry).toBe(0)
   })
 
-  it('rechecks unavailable status or a failed request sooner', () => {
+  it('rechecks unavailable status at server TTL and backs off to 30s on request failure', () => {
     expect(getServerStatusRefetchInterval({ state: 'online' })).toBe(
       serverStatusRefetchInterval,
     )
@@ -29,7 +30,7 @@ describe('server status query policy', () => {
       serverStatusUnavailableRefetchInterval,
     )
     expect(getServerStatusRefetchInterval(undefined, true)).toBe(
-      serverStatusUnavailableRefetchInterval,
+      serverStatusRefetchInterval,
     )
   })
 })

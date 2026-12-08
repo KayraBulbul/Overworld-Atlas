@@ -4,14 +4,18 @@ import type { ServerStatus } from './serverStatusApi'
 
 export const serverStatusQueryKey = ['server-status'] as const
 export const serverStatusRefetchInterval = 30_000
-export const serverStatusUnavailableRefetchInterval = 5_000
+export const serverStatusUnavailableRefetchInterval = 15_000
 export const serverStatusStaleTime = 15_000
 
 export function getServerStatusRefetchInterval(
   status: Pick<ServerStatus, 'state'> | undefined,
   requestFailed = false,
 ) {
-  return requestFailed || status?.state === 'unavailable'
+  if (requestFailed) {
+    return serverStatusRefetchInterval
+  }
+
+  return status?.state === 'unavailable'
     ? serverStatusUnavailableRefetchInterval
     : serverStatusRefetchInterval
 }
@@ -26,7 +30,7 @@ export function serverStatusQueryOptions() {
         query.state.error !== null,
       ),
     refetchOnWindowFocus: true,
-    retry: 1,
+    retry: 0,
     staleTime: serverStatusStaleTime,
   })
 }

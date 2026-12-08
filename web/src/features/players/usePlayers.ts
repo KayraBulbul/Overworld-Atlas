@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { fetchPlayers, type FetchPlayersParams } from './playersApi'
 
 export function playersQueryKey(params: FetchPlayersParams) {
@@ -17,7 +17,6 @@ export function usePlayers(params: FetchPlayersParams = {}) {
   return useQuery({
     queryKey: playersQueryKey(params),
     queryFn: ({ signal }) => fetchPlayers(params, signal),
-    staleTime: 30_000,
-    retry: 1,
+    placeholderData: keepPreviousData,
   })
 }

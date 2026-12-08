@@ -1,8 +1,13 @@
-import { useQuery } from '@tanstack/react-query'
-import { ApiError } from '../../api/client'
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import {
   fetchEventBySlug,
   fetchEvents,
+  type EventDetail,
+  type EventsPage,
   type FetchEventsParams,
 } from './eventsApi'
 
@@ -26,22 +31,28 @@ export function useEvents(params: FetchEventsParams = {}) {
   return useQuery({
     queryKey: eventsQueryKey(params),
     queryFn: ({ signal }) => fetchEvents(params, signal),
-    staleTime: 30_000,
-    retry: 1,
+    placeholderData: keepPreviousData,
   })
 }
 
 export function useEvent(slug: string) {
-  return useQuery({
+  const queryClient = useQueryClient()
+
+  return useQuery<EventDetail>({
     queryKey: eventDetailQueryKey(slug),
     queryFn: ({ signal }) => fetchEventBySlug(slug, signal),
     enabled: slug.length > 0,
-    staleTime: 30_000,
-    retry: (failureCount, error) => {
-      if (error instanceof ApiError && error.status === 404) {
-        return false
+    placeholderData: () => {
+      const lists = queryClient.getQueriesData<EventsPage>({
+        queryKey: ['events', 'list'],
+      })
+      for (const [, page] of lists) {
+        const match = page?.events.find((event) => event.slug === slug)
+        if (match) {
+          return { ...match, updatedAt: null }
+        }
       }
-      return failureCount < 1
+      return undefined
     },
   })
 }
