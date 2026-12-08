@@ -82,7 +82,7 @@ docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod up -d api
   docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod exec db-backup sh /usr/local/bin/backup-postgres.sh
 
   # Verify edge compression, health, and readiness
-  curl -sI -H 'Accept-Encoding: zstd, br, gzip' "https://api.<SITE_DOMAIN>/api/v1/stories"
+  curl -sD - -o /dev/null -H 'Accept-Encoding: zstd, br, gzip' "https://api.<SITE_DOMAIN>/api/v1/stories"
   curl -fsS "https://api.<SITE_DOMAIN>/api/v1/health"
   curl -fsS "https://api.<SITE_DOMAIN>/api/v1/ready"
   ```
