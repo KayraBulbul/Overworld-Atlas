@@ -56,4 +56,21 @@ describe('Melbourne dateTime formatting', () => {
     expect(melbourneInputToUtcIso('invalid')).toBeNull()
     expect(utcIsoToMelbourneInput(null)).toBe('')
   })
+
+  it('handles Melbourne DST transition nights deterministically', () => {
+    // October 2026 spring-forward (2026-10-04 02:00 AEST jumps to 03:00 AEDT):
+    // 01:30 is AEST (+10) -> 15:30 UTC previous day; 03:30 is AEDT (+11) -> 16:30 UTC previous day.
+    expect(melbourneInputToUtcIso('2026-10-04T01:30')).toBe(
+      '2026-10-03T15:30:00.000Z',
+    )
+    expect(melbourneInputToUtcIso('2026-10-04T03:30')).toBe(
+      '2026-10-03T16:30:00.000Z',
+    )
+
+    // April 2026 fall-back (2026-04-05 03:00 AEDT falls back to 02:00 AEST):
+    // Ambiguous 02:30 resolves deterministically to AEST (+10) -> 16:30 UTC previous day.
+    expect(melbourneInputToUtcIso('2026-04-05T02:30')).toBe(
+      '2026-04-04T16:30:00.000Z',
+    )
+  })
 })

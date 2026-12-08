@@ -39,7 +39,7 @@ func NewDiscordClient(clientID, clientSecret, redirectURI, baseURL string) *Disc
 		redirectURI:  redirectURI,
 		baseURL:      strings.TrimRight(baseURL, "/"),
 		httpClient: &http.Client{
-			Timeout: 5 * time.Second,
+			Timeout: 4 * time.Second,
 		},
 	}
 }

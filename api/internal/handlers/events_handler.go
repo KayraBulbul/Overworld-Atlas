@@ -151,8 +151,11 @@ func (e *EventsHandler) GetEventBySlugHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	w.Header().Add("Vary", "Cookie")
 	if authenticated || !event.IsPublished {
 		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		w.Header().Set("Cache-Control", "private, no-cache")
 	}
 
 	respond.WithJSON(w, http.StatusOK, EventDetail{

@@ -40,10 +40,11 @@ type StorySummary struct {
 
 type StoryDetail struct {
 	StorySummary
-	Body        string             `json:"body"`
-	UpdatedAt   pgtype.Timestamptz `json:"updatedAt"`
-	IsPublished bool               `json:"isPublished"`
-	CanManage   bool               `json:"canManage"`
+	Body          string             `json:"body"`
+	UpdatedAt     pgtype.Timestamptz `json:"updatedAt"`
+	IsPublished   bool               `json:"isPublished"`
+	ExcerptIsAuto bool               `json:"excerptIsAuto"`
+	CanManage     bool               `json:"canManage"`
 }
 
 func NewStoryHandler(queries *database.Queries, logger *slog.Logger) *StoryHandler {
@@ -116,8 +117,11 @@ func (s *StoryHandler) GetStoryBySlugHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	w.Header().Add("Vary", "Cookie")
 	if authenticated || !story.IsPublished {
 		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		w.Header().Set("Cache-Control", "private, no-cache")
 	}
 
 	respond.WithJSON(w, http.StatusOK, StoryDetail{
@@ -128,10 +132,11 @@ func (s *StoryHandler) GetStoryBySlugHandler(w http.ResponseWriter, r *http.Requ
 			Author:      Player{MinecraftID: story.MinecraftID, Username: story.Username},
 			PublishedAt: story.PublishedAt,
 		},
-		Body:        story.Body,
-		UpdatedAt:   story.UpdatedAt,
-		IsPublished: story.IsPublished,
-		CanManage:   canManage,
+		Body:          story.Body,
+		UpdatedAt:     story.UpdatedAt,
+		IsPublished:   story.IsPublished,
+		ExcerptIsAuto: story.ExcerptIsAuto,
+		CanManage:     canManage,
 	})
 }
 
@@ -142,18 +147,18 @@ type storyWriteRequest struct {
 	IsPublished *bool   `json:"isPublished"`
 }
 
-func validateStoryFields(titleRaw, bodyRaw string, excerptRaw *string) (title, body, excerpt, errMsg string) {
+func validateStoryFields(titleRaw, bodyRaw string, excerptRaw *string) (title, body, excerpt string, excerptIsAuto bool, errMsg string) {
 	title = strings.TrimSpace(titleRaw)
 	body = strings.TrimSpace(bodyRaw)
 
 	titleLen := utf8.RuneCountInString(title)
 	if titleLen < minStoryTitleRunes || titleLen > maxStoryTitleRunes {
-		return "", "", "", "Title must be between 3 and 160 characters."
+		return "", "", "", false, "Title must be between 3 and 160 characters."
 	}
 
 	bodyLen := utf8.RuneCountInString(body)
 	if bodyLen < minStoryBodyRunes || bodyLen > maxStoryBodyRunes {
-		return "", "", "", "Story body must be between 10 and 40,000 characters."
+		return "", "", "", false, "Story body must be between 10 and 40,000 characters."
 	}
 
 	if excerptRaw != nil {
@@ -161,11 +166,12 @@ func validateStoryFields(titleRaw, bodyRaw string, excerptRaw *string) (title, b
 	}
 	if excerpt == "" {
 		excerpt = deriveExcerpt(body, autoExcerptMaxRunes)
+		excerptIsAuto = true
 	} else if utf8.RuneCountInString(excerpt) > maxStoryExcerptRunes {
-		return "", "", "", "Excerpt must be 400 characters or fewer."
+		return "", "", "", false, "Excerpt must be 400 characters or fewer."
 	}
 
-	return title, body, excerpt, ""
+	return title, body, excerpt, excerptIsAuto, ""
 }
 
 func (s *StoryHandler) CreateStoryHandler(w http.ResponseWriter, r *http.Request) {
@@ -184,7 +190,7 @@ func (s *StoryHandler) CreateStoryHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	title, body, excerpt, errMsg := validateStoryFields(req.Title, req.Body, req.Excerpt)
+	title, body, excerpt, excerptIsAuto, errMsg := validateStoryFields(req.Title, req.Body, req.Excerpt)
 	if errMsg != "" {
 		respond.WithError(w, http.StatusBadRequest, "validation_error", errMsg)
 		return
@@ -214,16 +220,17 @@ func (s *StoryHandler) CreateStoryHandler(w http.ResponseWriter, r *http.Request
 	}
 
 	created, err := s.queries.CreateStory(r.Context(), database.CreateStoryParams{
-		StoryID:     storyID,
-		AuthorID:    user.PlayerID,
-		Title:       title,
-		Body:        body,
-		Excerpt:     excerpt,
-		Slug:        slug,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		IsPublished: isPublished,
-		PublishedAt: publishedAt,
+		StoryID:       storyID,
+		AuthorID:      user.PlayerID,
+		Title:         title,
+		Body:          body,
+		Excerpt:       excerpt,
+		ExcerptIsAuto: excerptIsAuto,
+		Slug:          slug,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+		IsPublished:   isPublished,
+		PublishedAt:   publishedAt,
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -242,10 +249,11 @@ func (s *StoryHandler) CreateStoryHandler(w http.ResponseWriter, r *http.Request
 			Author:      Player{MinecraftID: user.MinecraftID, Username: user.MinecraftUsername},
 			PublishedAt: created.PublishedAt,
 		},
-		Body:        created.Body,
-		UpdatedAt:   created.UpdatedAt,
-		IsPublished: created.IsPublished,
-		CanManage:   true,
+		Body:          created.Body,
+		UpdatedAt:     created.UpdatedAt,
+		IsPublished:   created.IsPublished,
+		ExcerptIsAuto: created.ExcerptIsAuto,
+		CanManage:     true,
 	})
 }
 
@@ -277,7 +285,7 @@ func (s *StoryHandler) UpdateStoryHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	title, body, excerpt, errMsg := validateStoryFields(req.Title, req.Body, req.Excerpt)
+	title, body, excerpt, excerptIsAuto, errMsg := validateStoryFields(req.Title, req.Body, req.Excerpt)
 	if errMsg != "" {
 		respond.WithError(w, http.StatusBadRequest, "validation_error", errMsg)
 		return
@@ -295,13 +303,14 @@ func (s *StoryHandler) UpdateStoryHandler(w http.ResponseWriter, r *http.Request
 	}
 
 	updated, err := s.queries.UpdateStory(r.Context(), database.UpdateStoryParams{
-		StoryID:     existing.StoryID,
-		Title:       title,
-		Body:        body,
-		Excerpt:     excerpt,
-		IsPublished: isPublished,
-		PublishedAt: publishedAt,
-		UpdatedAt:   now,
+		StoryID:       existing.StoryID,
+		Title:         title,
+		Body:          body,
+		Excerpt:       excerpt,
+		ExcerptIsAuto: excerptIsAuto,
+		IsPublished:   isPublished,
+		PublishedAt:   publishedAt,
+		UpdatedAt:     now,
 	})
 	if err != nil {
 		serverError(w, s.logger, "error updating story", err)
@@ -316,10 +325,11 @@ func (s *StoryHandler) UpdateStoryHandler(w http.ResponseWriter, r *http.Request
 			Author:      Player{MinecraftID: existing.MinecraftID, Username: existing.Username},
 			PublishedAt: updated.PublishedAt,
 		},
-		Body:        updated.Body,
-		UpdatedAt:   updated.UpdatedAt,
-		IsPublished: updated.IsPublished,
-		CanManage:   true,
+		Body:          updated.Body,
+		UpdatedAt:     updated.UpdatedAt,
+		IsPublished:   updated.IsPublished,
+		ExcerptIsAuto: updated.ExcerptIsAuto,
+		CanManage:     true,
 	})
 }
 

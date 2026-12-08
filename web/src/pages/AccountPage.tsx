@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ApiError } from '../api/client'
+import { apiBaseUrl, ApiError } from '../api/client'
 import {
   formatEventShortDate,
   formatEventTimeRange,
@@ -21,9 +21,9 @@ import {
   useAccountEvents,
   useAccountStories,
   useAdminMembers,
+  useCreateAdminMember,
   useLogout,
   useUpdateAdminMember,
-  useUpsertAdminMember,
 } from '../features/auth/useAuth'
 import { useDeleteEvent } from '../features/events/useEvents'
 import { PlayerHead } from '../features/server-status/PlayerHead'
@@ -50,21 +50,39 @@ export function AccountPage() {
   const deleteStoryMutation = useDeleteStory()
   const deleteEventMutation = useDeleteEvent()
   const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
 
   const storiesQuery = useAccountStories(Boolean(user))
   const eventsQuery = useAccountEvents(Boolean(user))
 
+  let sessionHostNote =
+    'Your session is stored in an HTTP-only host-only cookie on the API host.'
+  try {
+    const parsed = new URL(apiBaseUrl())
+    sessionHostNote = `Your session is stored in an HTTP-only host-only cookie on ${parsed.host}.`
+  } catch {
+    // Relative /api/v1 in local development keeps the generic host-only note.
+  }
+
   async function handleLogout() {
-    await logoutMutation.mutateAsync()
-    void navigate('/')
+    setActionError(null)
+    try {
+      await logoutMutation.mutateAsync()
+      void navigate('/')
+    } catch (error) {
+      setActionError(
+        error instanceof ApiError
+          ? error.message
+          : 'Unable to log out right now. Please try again.',
+      )
+    }
   }
 
   async function handleConfirmDelete() {
     if (!pendingDelete) {
       return
     }
-    setDeleteError(null)
+    setActionError(null)
     try {
       if (pendingDelete.kind === 'story') {
         await deleteStoryMutation.mutateAsync(pendingDelete.slug)
@@ -73,7 +91,7 @@ export function AccountPage() {
       }
       setPendingDelete(null)
     } catch (error) {
-      setDeleteError(
+      setActionError(
         error instanceof ApiError
           ? error.message
           : 'Unable to delete this entry right now.',
@@ -88,7 +106,7 @@ export function AccountPage() {
         eyebrow="Member ledger"
         title="Account & publishing"
         description="Manage your Discord identity, theme preference, field notes, and scheduled events."
-        note="Your session is stored in an HTTP-only host-only cookie on api.wemissher.com."
+        note={sessionHostNote}
       />
 
       <section className="page-shell page-content" aria-label="Account hub">
@@ -226,9 +244,9 @@ export function AccountPage() {
               </div>
             </section>
 
-            {deleteError ? (
+            {actionError ? (
               <p className="form-error" role="alert">
-                {deleteError}
+                {actionError}
               </p>
             ) : null}
 
@@ -443,7 +461,7 @@ export function AccountPage() {
 
 function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
   const adminQuery = useAdminMembers(true)
-  const upsertMutation = useUpsertAdminMember()
+  const createMutation = useCreateAdminMember()
   const updateMutation = useUpdateAdminMember()
 
   const [discordId, setDiscordId] = useState('')
@@ -455,6 +473,9 @@ function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
   const [selectedPlayerId, setSelectedPlayerId] = useState('')
   const [minecraftUsername, setMinecraftUsername] = useState('')
   const [minecraftId, setMinecraftId] = useState('')
+  const [linkingMemberId, setLinkingMemberId] = useState<string | null>(null)
+  const [inlineMcUsername, setInlineMcUsername] = useState('')
+  const [inlineMcUuid, setInlineMcUuid] = useState('')
   const [feedback, setFeedback] = useState<{
     kind: 'error' | 'success'
     message: string
@@ -468,7 +489,7 @@ function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
     setFeedback(null)
 
     try {
-      await upsertMutation.mutateAsync({
+      await createMutation.mutateAsync({
         discordId: discordId.trim(),
         discordUsername: discordUsername.trim() || undefined,
         role,
@@ -493,7 +514,7 @@ function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
       setMinecraftId('')
       setFeedback({
         kind: 'success',
-        message: 'Member account and Minecraft link saved.',
+        message: 'New member account added.',
       })
     } catch (error) {
       setFeedback({
@@ -501,7 +522,39 @@ function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
         message:
           error instanceof ApiError
             ? error.message
-            : 'Unable to save member account right now.',
+            : 'Unable to create member account right now.',
+      })
+    }
+  }
+
+  async function handleInlineMinecraftLink(
+    member: AuthUser,
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault()
+    setFeedback(null)
+    try {
+      await updateMutation.mutateAsync({
+        userId: member.userId,
+        payload: {
+          minecraftUsername: inlineMcUsername.trim(),
+          minecraftId: inlineMcUuid.trim() || undefined,
+        },
+      })
+      setLinkingMemberId(null)
+      setInlineMcUsername('')
+      setInlineMcUuid('')
+      setFeedback({
+        kind: 'success',
+        message: `Linked Minecraft player to ${member.discordUsername}.`,
+      })
+    } catch (error) {
+      setFeedback({
+        kind: 'error',
+        message:
+          error instanceof ApiError
+            ? error.message
+            : 'Unable to link Minecraft player.',
       })
     }
   }
@@ -571,10 +624,9 @@ function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
         </div>
       </div>
       <p className="account-subtext">
-        Pre-register existing server friends by Discord ID or link your own
-        Minecraft profile without running SQL. New Minecraft usernames resolve
-        their UUID automatically via Mojang (with an optional manual UUID
-        override).
+        Add new server members by Discord ID below (existing accounts are edited
+        directly in the member list). New Minecraft usernames resolve their UUID
+        automatically via Mojang (with an optional manual UUID override).
       </p>
 
       {feedback ? (
@@ -685,9 +737,9 @@ function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
           <button
             className="primary-button"
             type="submit"
-            disabled={upsertMutation.isPending}
+            disabled={createMutation.isPending}
           >
-            {upsertMutation.isPending ? 'Saving member...' : 'Save member'}
+            {createMutation.isPending ? 'Adding member...' : 'Add new member'}
           </button>
         </div>
       </form>
@@ -760,7 +812,65 @@ function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
                       ))}
                     </select>
                   </label>
+
+                  <button
+                    className="secondary-button"
+                    type="button"
+                    onClick={() => {
+                      if (linkingMemberId === member.userId) {
+                        setLinkingMemberId(null)
+                      } else {
+                        setLinkingMemberId(member.userId)
+                        setInlineMcUsername('')
+                        setInlineMcUuid('')
+                      }
+                    }}
+                  >
+                    {linkingMemberId === member.userId
+                      ? 'Close lookup'
+                      : 'Link by username'}
+                  </button>
                 </div>
+
+                {linkingMemberId === member.userId ? (
+                  <form
+                    className="editor-form admin-inline-lookup"
+                    onSubmit={(e) => void handleInlineMinecraftLink(member, e)}
+                  >
+                    <div className="editor-field-grid">
+                      <label className="editor-field">
+                        <span>Minecraft Java username</span>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Spizl"
+                          value={inlineMcUsername}
+                          onChange={(e) => setInlineMcUsername(e.target.value)}
+                        />
+                      </label>
+                      <label className="editor-field">
+                        <span>Manual UUID (optional)</span>
+                        <input
+                          type="text"
+                          placeholder="Auto-resolved via Mojang if blank"
+                          value={inlineMcUuid}
+                          onChange={(e) => setInlineMcUuid(e.target.value)}
+                        />
+                      </label>
+                    </div>
+                    <div className="editor-actions">
+                      <button
+                        className="primary-button"
+                        type="submit"
+                        disabled={updateMutation.isPending}
+                      >
+                        {updateMutation.isPending
+                          ? 'Linking...'
+                          : 'Look up & link player'}
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
               </div>
             )
           })}

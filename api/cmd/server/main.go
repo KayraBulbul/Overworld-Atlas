@@ -54,6 +54,7 @@ type routerDeps struct {
 	cache           *minecraft.Cache
 	address         string
 	dbQueries       *database.Queries
+	txStarter       handlers.TxStarter
 	ping            func(context.Context) error
 	discordClient   handlers.DiscordOAuthClient
 	mojangClient    handlers.MojangLookup
@@ -80,13 +81,13 @@ func newRouter(deps routerDeps) http.Handler {
 		deps.logger,
 	)
 	accountHandler := handlers.NewAccountHandler(deps.dbQueries, deps.logger)
-	adminHandler := handlers.NewAdminHandler(deps.dbQueries, deps.mojangClient, deps.logger)
+	adminHandler := handlers.NewAdminHandler(deps.dbQueries, deps.txStarter, deps.mojangClient, deps.logger)
 	storyHandler := handlers.NewStoryHandler(deps.dbQueries, deps.logger)
 	eventsHandler := handlers.NewEventsHandler(deps.dbQueries, deps.logger)
 	playerHandler := handlers.NewPlayerHandler(deps.dbQueries, deps.logger)
 
 	r.Use(middleware.RequestLogger(deps.logger))
-	r.Use(chimw.Timeout(10 * time.Second))
+	r.Use(chimw.Timeout(12 * time.Second))
 	r.Use(cors.Handler(corsOptions(deps.allowedOrigin)))
 	r.Use(middleware.RateLimit(10, 30))
 
@@ -151,7 +152,7 @@ func newRouter(deps routerDeps) http.Handler {
 			r.Use(auth.RequireRole(auth.RoleAdmin))
 
 			r.Get("/admin/members", adminHandler.ListMembersHandler)
-			r.Post("/admin/members", adminHandler.UpsertMemberHandler)
+			r.Post("/admin/members", adminHandler.CreateMemberHandler)
 			r.Patch("/admin/members/{userId}", adminHandler.UpdateMemberHandler)
 		})
 	})
@@ -254,6 +255,7 @@ func main() {
 		cache:           cache,
 		address:         address,
 		dbQueries:       dbQueries,
+		txStarter:       pool,
 		ping:            pool.Ping,
 		discordClient:   discordClient,
 		mojangClient:    mojangClient,

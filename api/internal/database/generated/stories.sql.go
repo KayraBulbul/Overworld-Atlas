@@ -18,19 +18,21 @@ INSERT INTO stories (
   title,
   body,
   excerpt,
+  excerpt_is_auto,
   slug,
   created_at,
   updated_at,
   is_published,
   published_at
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING
   story_id,
   author_id,
   title,
   body,
   excerpt,
+  excerpt_is_auto,
   slug,
   created_at,
   updated_at,
@@ -39,38 +41,55 @@ RETURNING
 `
 
 type CreateStoryParams struct {
-	StoryID     pgtype.UUID        `json:"story_id"`
-	AuthorID    pgtype.UUID        `json:"author_id"`
-	Title       string             `json:"title"`
-	Body        string             `json:"body"`
-	Excerpt     string             `json:"excerpt"`
-	Slug        string             `json:"slug"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	IsPublished bool               `json:"is_published"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	StoryID       pgtype.UUID        `json:"story_id"`
+	AuthorID      pgtype.UUID        `json:"author_id"`
+	Title         string             `json:"title"`
+	Body          string             `json:"body"`
+	Excerpt       string             `json:"excerpt"`
+	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
+	Slug          string             `json:"slug"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	IsPublished   bool               `json:"is_published"`
+	PublishedAt   pgtype.Timestamptz `json:"published_at"`
 }
 
-func (q *Queries) CreateStory(ctx context.Context, arg CreateStoryParams) (Story, error) {
+type CreateStoryRow struct {
+	StoryID       pgtype.UUID        `json:"story_id"`
+	AuthorID      pgtype.UUID        `json:"author_id"`
+	Title         string             `json:"title"`
+	Body          string             `json:"body"`
+	Excerpt       string             `json:"excerpt"`
+	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
+	Slug          string             `json:"slug"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	IsPublished   bool               `json:"is_published"`
+	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+}
+
+func (q *Queries) CreateStory(ctx context.Context, arg CreateStoryParams) (CreateStoryRow, error) {
 	row := q.db.QueryRow(ctx, createStory,
 		arg.StoryID,
 		arg.AuthorID,
 		arg.Title,
 		arg.Body,
 		arg.Excerpt,
+		arg.ExcerptIsAuto,
 		arg.Slug,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.IsPublished,
 		arg.PublishedAt,
 	)
-	var i Story
+	var i CreateStoryRow
 	err := row.Scan(
 		&i.StoryID,
 		&i.AuthorID,
 		&i.Title,
 		&i.Body,
 		&i.Excerpt,
+		&i.ExcerptIsAuto,
 		&i.Slug,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -210,6 +229,7 @@ SELECT
   s.slug,
   s.title,
   s.excerpt,
+  s.excerpt_is_auto,
   s.body,
   s.is_published,
   s.published_at,
@@ -224,18 +244,19 @@ WHERE s.slug = $1
 `
 
 type GetStoryBySlugAnyStatusRow struct {
-	StoryID     pgtype.UUID        `json:"story_id"`
-	AuthorID    pgtype.UUID        `json:"author_id"`
-	Slug        string             `json:"slug"`
-	Title       string             `json:"title"`
-	Excerpt     string             `json:"excerpt"`
-	Body        string             `json:"body"`
-	IsPublished bool               `json:"is_published"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	MinecraftID pgtype.UUID        `json:"minecraft_id"`
-	Username    string             `json:"username"`
+	StoryID       pgtype.UUID        `json:"story_id"`
+	AuthorID      pgtype.UUID        `json:"author_id"`
+	Slug          string             `json:"slug"`
+	Title         string             `json:"title"`
+	Excerpt       string             `json:"excerpt"`
+	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
+	Body          string             `json:"body"`
+	IsPublished   bool               `json:"is_published"`
+	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	MinecraftID   pgtype.UUID        `json:"minecraft_id"`
+	Username      string             `json:"username"`
 }
 
 func (q *Queries) GetStoryBySlugAnyStatus(ctx context.Context, slug string) (GetStoryBySlugAnyStatusRow, error) {
@@ -247,6 +268,7 @@ func (q *Queries) GetStoryBySlugAnyStatus(ctx context.Context, slug string) (Get
 		&i.Slug,
 		&i.Title,
 		&i.Excerpt,
+		&i.ExcerptIsAuto,
 		&i.Body,
 		&i.IsPublished,
 		&i.PublishedAt,
@@ -345,9 +367,10 @@ SET
   title = $2,
   body = $3,
   excerpt = $4,
-  is_published = $5,
-  published_at = $6,
-  updated_at = $7
+  excerpt_is_auto = $5,
+  is_published = $6,
+  published_at = $7,
+  updated_at = $8
 WHERE story_id = $1
 RETURNING
   story_id,
@@ -355,6 +378,7 @@ RETURNING
   title,
   body,
   excerpt,
+  excerpt_is_auto,
   slug,
   created_at,
   updated_at,
@@ -363,32 +387,49 @@ RETURNING
 `
 
 type UpdateStoryParams struct {
-	StoryID     pgtype.UUID        `json:"story_id"`
-	Title       string             `json:"title"`
-	Body        string             `json:"body"`
-	Excerpt     string             `json:"excerpt"`
-	IsPublished bool               `json:"is_published"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	StoryID       pgtype.UUID        `json:"story_id"`
+	Title         string             `json:"title"`
+	Body          string             `json:"body"`
+	Excerpt       string             `json:"excerpt"`
+	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
+	IsPublished   bool               `json:"is_published"`
+	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
-func (q *Queries) UpdateStory(ctx context.Context, arg UpdateStoryParams) (Story, error) {
+type UpdateStoryRow struct {
+	StoryID       pgtype.UUID        `json:"story_id"`
+	AuthorID      pgtype.UUID        `json:"author_id"`
+	Title         string             `json:"title"`
+	Body          string             `json:"body"`
+	Excerpt       string             `json:"excerpt"`
+	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
+	Slug          string             `json:"slug"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	IsPublished   bool               `json:"is_published"`
+	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+}
+
+func (q *Queries) UpdateStory(ctx context.Context, arg UpdateStoryParams) (UpdateStoryRow, error) {
 	row := q.db.QueryRow(ctx, updateStory,
 		arg.StoryID,
 		arg.Title,
 		arg.Body,
 		arg.Excerpt,
+		arg.ExcerptIsAuto,
 		arg.IsPublished,
 		arg.PublishedAt,
 		arg.UpdatedAt,
 	)
-	var i Story
+	var i UpdateStoryRow
 	err := row.Scan(
 		&i.StoryID,
 		&i.AuthorID,
 		&i.Title,
 		&i.Body,
 		&i.Excerpt,
+		&i.ExcerptIsAuto,
 		&i.Slug,
 		&i.CreatedAt,
 		&i.UpdatedAt,

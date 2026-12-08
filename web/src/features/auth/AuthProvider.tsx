@@ -1,11 +1,19 @@
-import { useCallback, type ReactNode } from 'react'
+import { useCallback, useRef, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import type { AuthMeResponse } from './authApi'
 import { AuthContext } from './authContext'
-import { useCurrentUser, useUpdateThemePreference } from './useAuth'
+import {
+  authMeQueryKey,
+  useCurrentUser,
+  useUpdateThemePreference,
+} from './useAuth'
 import type { Theme } from '../theme/themeContext'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient()
   const meQuery = useCurrentUser()
-  const updateThemeMutation = useUpdateThemePreference()
+  const { mutate: mutateTheme } = useUpdateThemePreference()
+  const themeSeqRef = useRef(0)
   const user = meQuery.data?.user ?? null
 
   const persistThemePreference = useCallback(
@@ -13,9 +21,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!user) {
         return
       }
-      updateThemeMutation.mutate(theme)
+      const seq = ++themeSeqRef.current
+      mutateTheme(theme, {
+        onSuccess: (data) => {
+          // Ignore stale out-of-order responses from rapid theme toggles.
+          if (seq !== themeSeqRef.current) {
+            return
+          }
+          queryClient.setQueryData<AuthMeResponse>(authMeQueryKey, {
+            user: data.user,
+          })
+        },
+      })
     },
-    [user, updateThemeMutation],
+    [user, mutateTheme, queryClient],
   )
 
   return (

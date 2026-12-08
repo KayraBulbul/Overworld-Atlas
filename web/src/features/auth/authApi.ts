@@ -64,14 +64,13 @@ export type AdminMembersResponse = {
   players: AdminPlayerOption[]
 }
 
-export type AdminUpsertMemberPayload = {
+export type AdminCreateMemberPayload = {
   discordId: string
   discordUsername?: string
   role: UserRole
   playerId?: string
   minecraftUsername?: string
   minecraftId?: string
-  unlinkPlayer?: boolean
 }
 
 export type AdminUpdateMemberPayload = {
@@ -126,8 +125,8 @@ export function fetchAdminMembers(
   return fetchApi<AdminMembersResponse>('/admin/members', signal)
 }
 
-export function upsertAdminMember(
-  payload: AdminUpsertMemberPayload,
+export function createAdminMember(
+  payload: AdminCreateMemberPayload,
 ): Promise<{ member: AuthUser }> {
   return mutateApi<{ member: AuthUser }>('/admin/members', 'POST', payload)
 }

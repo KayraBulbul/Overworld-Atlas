@@ -1,4 +1,7 @@
 -- +goose Up
+ALTER TABLE stories
+ADD COLUMN excerpt_is_auto BOOLEAN NOT NULL DEFAULT FALSE;
+
 CREATE TABLE users (
   user_id UUID PRIMARY KEY,
   discord_id TEXT NOT NULL UNIQUE,
@@ -25,5 +28,7 @@ CREATE INDEX idx_sessions_user_id ON sessions (user_id);
 CREATE INDEX idx_sessions_expires_at ON sessions (expires_at);
 
 -- +goose Down
-DROP TABLE sessions;
-DROP TABLE users;
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS users;
+ALTER TABLE stories
+DROP COLUMN IF EXISTS excerpt_is_auto;

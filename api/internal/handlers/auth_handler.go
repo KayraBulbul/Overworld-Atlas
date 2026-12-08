@@ -214,16 +214,12 @@ func (h *AuthHandler) DiscordCallbackHandler(w http.ResponseWriter, r *http.Requ
 		h.redirectAuthError(w, r, "server_error")
 		return
 	default:
-		nextRole := existing.Role
-		if isBootstrapAdmin {
-			nextRole = auth.RoleAdmin
-		}
 		updated, updateErr := h.queries.UpdateUserDiscordProfile(r.Context(), database.UpdateUserDiscordProfileParams{
 			UserID:            existing.UserID,
 			DiscordUsername:   discordUser.Username,
 			DiscordGlobalName: toPGText(discordUser.GlobalName),
 			DiscordAvatar:     toPGText(discordUser.Avatar),
-			Role:              nextRole,
+			PromoteAdmin:      isBootstrapAdmin,
 			UpdatedAt:         nowTS,
 		})
 		if updateErr != nil {
@@ -232,6 +228,13 @@ func (h *AuthHandler) DiscordCallbackHandler(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		userID = updated.UserID
+	}
+
+	// Clean up any existing session cookie from a previous login on this browser.
+	if oldRawToken, hasOld := h.sessions.ReadSessionToken(r); hasOld {
+		if err := h.queries.DeleteSessionByTokenHash(r.Context(), auth.HashToken(oldRawToken)); err != nil {
+			h.logger.Warn("failed to revoke previous session on re-login", "error", err)
+		}
 	}
 
 	sessionID, err := auth.NewUUID()

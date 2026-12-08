@@ -40,16 +40,17 @@ type Session struct {
 }
 
 type Story struct {
-	StoryID     pgtype.UUID        `json:"story_id"`
-	AuthorID    pgtype.UUID        `json:"author_id"`
-	Title       string             `json:"title"`
-	Body        string             `json:"body"`
-	Excerpt     string             `json:"excerpt"`
-	Slug        string             `json:"slug"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	IsPublished bool               `json:"is_published"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	StoryID       pgtype.UUID        `json:"story_id"`
+	AuthorID      pgtype.UUID        `json:"author_id"`
+	Title         string             `json:"title"`
+	Body          string             `json:"body"`
+	Excerpt       string             `json:"excerpt"`
+	Slug          string             `json:"slug"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	IsPublished   bool               `json:"is_published"`
+	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
 }
 
 type User struct {

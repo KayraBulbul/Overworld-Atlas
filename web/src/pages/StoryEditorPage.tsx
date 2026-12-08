@@ -123,7 +123,9 @@ function StoryEditorForm({ existing }: { existing?: StoryDetail }) {
   const deleteMutation = useDeleteStory()
 
   const [title, setTitle] = useState(existing?.title ?? '')
-  const [excerpt, setExcerpt] = useState(existing?.excerpt ?? '')
+  const [excerpt, setExcerpt] = useState(
+    existing?.excerptIsAuto ? '' : (existing?.excerpt ?? ''),
+  )
   const [body, setBody] = useState(existing?.body ?? '')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)

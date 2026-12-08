@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  createAdminMember,
   fetchAccountEvents,
   fetchAccountStories,
   fetchAdminMembers,
@@ -7,9 +8,8 @@ import {
   logoutSession,
   updateAccountPreferences,
   updateAdminMember,
-  upsertAdminMember,
+  type AdminCreateMemberPayload,
   type AdminUpdateMemberPayload,
-  type AdminUpsertMemberPayload,
   type AuthMeResponse,
 } from './authApi'
 import type { Theme } from '../theme/themeContext'
@@ -38,22 +38,17 @@ export function useLogout() {
       queryClient.removeQueries({ queryKey: accountStoriesQueryKey })
       queryClient.removeQueries({ queryKey: accountEventsQueryKey })
       queryClient.removeQueries({ queryKey: adminMembersQueryKey })
-      void queryClient.invalidateQueries({ queryKey: ['stories'] })
-      void queryClient.invalidateQueries({ queryKey: ['events'] })
+      queryClient.removeQueries({ queryKey: ['stories', 'detail'] })
+      queryClient.removeQueries({ queryKey: ['events', 'detail'] })
+      void queryClient.invalidateQueries({ queryKey: ['stories', 'list'] })
+      void queryClient.invalidateQueries({ queryKey: ['events', 'list'] })
     },
   })
 }
 
 export function useUpdateThemePreference() {
-  const queryClient = useQueryClient()
-
   return useMutation({
     mutationFn: (theme: Theme | null) => updateAccountPreferences(theme),
-    onSuccess: (data) => {
-      queryClient.setQueryData<AuthMeResponse>(authMeQueryKey, {
-        user: data.user,
-      })
-    },
   })
 }
 
@@ -81,12 +76,12 @@ export function useAdminMembers(enabled: boolean) {
   })
 }
 
-export function useUpsertAdminMember() {
+export function useCreateAdminMember() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (payload: AdminUpsertMemberPayload) =>
-      upsertAdminMember(payload),
+    mutationFn: (payload: AdminCreateMemberPayload) =>
+      createAdminMember(payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: adminMembersQueryKey })
       void queryClient.invalidateQueries({ queryKey: authMeQueryKey })

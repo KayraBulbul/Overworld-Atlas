@@ -3042,7 +3042,15 @@
   .admin-member-controls {
     display: flex;
     flex-wrap: wrap;
+    align-items: flex-end;
     gap: 0.85rem;
+  }
+
+  .admin-inline-lookup {
+    flex: 1 0 100%;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--border);
+    background: var(--surface);
   }
 
   .admin-inline-control {

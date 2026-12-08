@@ -17,6 +17,7 @@ export type StoryDetail = StorySummary & {
   body: string
   updatedAt: string | null
   isPublished?: boolean
+  excerptIsAuto?: boolean
   canManage?: boolean
 }
 

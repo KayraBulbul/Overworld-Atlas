@@ -77,8 +77,8 @@ SET
   discord_username = $2,
   discord_global_name = $3,
   discord_avatar = $4,
-  role = $5,
-  updated_at = $6
+  role = CASE WHEN sqlc.arg(promote_admin)::boolean THEN 'admin' ELSE role END,
+  updated_at = $5
 WHERE user_id = $1
 RETURNING
   user_id,
@@ -152,3 +152,22 @@ ORDER BY
 SELECT COUNT(*)
 FROM users
 WHERE role = 'admin';
+
+-- name: LockAdminRoleMutation :exec
+SELECT pg_advisory_xact_lock(7042005);
+
+-- name: GetUserByIDForUpdate :one
+SELECT
+  user_id,
+  discord_id,
+  discord_username,
+  discord_global_name,
+  discord_avatar,
+  role,
+  player_id,
+  theme_preference,
+  created_at,
+  updated_at
+FROM users
+WHERE user_id = $1
+FOR UPDATE;

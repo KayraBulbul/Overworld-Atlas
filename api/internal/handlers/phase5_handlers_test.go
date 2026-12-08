@@ -174,18 +174,18 @@ func TestStoryAndEventAuthoringPermissions(t *testing.T) {
 
 func TestAdminSelfDemotionGuard(t *testing.T) {
 	pool, queries, logger := newMockQueries(t)
-	h := NewAdminHandler(queries, stubMojang{}, logger)
+	h := NewAdminHandler(queries, nil, stubMojang{}, logger)
 
 	adminID, _ := auth.NewUUID()
 	userCols := []string{
 		"user_id", "discord_id", "discord_username", "discord_global_name", "discord_avatar",
-		"role", "player_id", "theme_preference", "created_at", "updated_at", "minecraft_id", "player_username",
+		"role", "player_id", "theme_preference", "created_at", "updated_at",
 	}
 	now := time.Now().UTC()
-	pool.ExpectQuery("GetUserByID").WithArgs(adminID).WillReturnRows(
+	pool.ExpectQuery("GetUserByIDForUpdate").WithArgs(adminID).WillReturnRows(
 		pgxmock.NewRows(userCols).AddRow(
 			adminID, "123456789012345678", "spizl", nil, nil,
-			auth.RoleAdmin, pgtype.UUID{}, pgtype.Text{}, now, now, pgtype.UUID{}, pgtype.Text{},
+			auth.RoleAdmin, pgtype.UUID{}, pgtype.Text{}, now, now,
 		),
 	)
 

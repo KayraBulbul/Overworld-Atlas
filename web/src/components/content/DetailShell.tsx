@@ -60,7 +60,7 @@ export function DetailShell<T>({
           title={loadingTitle}
           message={loadingMessage}
         />
-      ) : isNotFound && !query.data ? (
+      ) : query.isError && isNotFound ? (
         <div className="archive-empty" role="status">
           <p className="eyebrow">404 / Not found</p>
           <strong>{notFoundTitle}</strong>

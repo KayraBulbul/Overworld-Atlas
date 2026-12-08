@@ -109,18 +109,33 @@ func TestHealthRouteAndCORS(t *testing.T) {
 		}
 	})
 
-	t.Run("blocks cross-origin mutation and unauthenticated protected routes", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/stories", strings.NewReader(`{}`))
-		req.Header.Set("Origin", "https://bios.wemissher.com")
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("mismatched origin status = %d, want 403", rec.Code)
+	t.Run("blocks cross-origin mutation across all mutation groups and enforces no-store", func(t *testing.T) {
+		mutations := []struct {
+			method string
+			path   string
+		}{
+			{http.MethodPost, "/api/v1/auth/logout"},
+			{http.MethodPatch, "/api/v1/account/preferences"},
+			{http.MethodPost, "/api/v1/stories"},
+			{http.MethodPatch, "/api/v1/stories/test"},
+			{http.MethodDelete, "/api/v1/stories/test"},
+			{http.MethodPost, "/api/v1/events"},
+			{http.MethodPost, "/api/v1/admin/members"},
+			{http.MethodPatch, "/api/v1/admin/members/00000000-0000-0000-0000-000000000001"},
+		}
+		for _, tc := range mutations {
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{}`))
+			req.Header.Set("Origin", "https://bios.wemissher.com")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("%s %s mismatched origin status = %d, want 403", tc.method, tc.path, rec.Code)
+			}
 		}
 
-		req = httptest.NewRequest(http.MethodPost, "/api/v1/stories", strings.NewReader(`{}`))
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/stories", strings.NewReader(`{}`))
 		req.Header.Set("Origin", testAllowedOrigin)
-		rec = httptest.NewRecorder()
+		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("unauthenticated POST status = %d, want 401", rec.Code)
@@ -131,6 +146,9 @@ func TestHealthRouteAndCORS(t *testing.T) {
 		router.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"user":null}` {
 			t.Fatalf("auth/me guest status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("auth/me Cache-Control = %q, want no-store", rec.Header().Get("Cache-Control"))
 		}
 	})
 }

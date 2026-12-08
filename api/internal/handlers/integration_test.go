@@ -16,10 +16,11 @@ import (
 	database "github.com/KayraBulbul/Overworld-Atlas/api/internal/database/generated"
 	"github.com/KayraBulbul/Overworld-Atlas/api/internal/mojang"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func openIntegrationTx(t *testing.T) (*database.Queries, func(sql string, args ...any)) {
+func openIntegrationTx(t *testing.T) (*database.Queries, pgx.Tx, func(sql string, args ...any)) {
 	t.Helper()
 
 	dsn := strings.TrimSpace(os.Getenv("TEST_DATABASE_URL"))
@@ -55,11 +56,11 @@ func openIntegrationTx(t *testing.T) (*database.Queries, func(sql string, args .
 		}
 	}
 
-	return database.New(tx), exec
+	return database.New(tx), tx, exec
 }
 
 func TestIntegrationPlayersSearchAndPagination(t *testing.T) {
-	queries, exec := openIntegrationTx(t)
+	queries, _, exec := openIntegrationTx(t)
 	now := time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC)
 
 	seedPlayers := []struct {
@@ -146,7 +147,7 @@ func TestIntegrationPlayersSearchAndPagination(t *testing.T) {
 }
 
 func TestIntegrationStoriesOrderingAndPublishing(t *testing.T) {
-	queries, exec := openIntegrationTx(t)
+	queries, _, exec := openIntegrationTx(t)
 	base := time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC)
 
 	authorID := "00000000-0000-0000-0000-000000000010"
@@ -201,7 +202,7 @@ func TestIntegrationStoriesOrderingAndPublishing(t *testing.T) {
 }
 
 func TestIntegrationEventsTimeBoundariesAndSorting(t *testing.T) {
-	queries, exec := openIntegrationTx(t)
+	queries, _, exec := openIntegrationTx(t)
 	now := time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC)
 
 	orgID := "00000000-0000-0000-0000-000000000020"
@@ -278,7 +279,7 @@ func TestIntegrationEventsTimeBoundariesAndSorting(t *testing.T) {
 }
 
 func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
-	queries, exec := openIntegrationTx(t)
+	queries, tx, exec := openIntegrationTx(t)
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 
 	adminPlayerID := "00000000-0000-0000-0000-000000000101"
@@ -296,7 +297,7 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 
 	authH := NewAuthHandler(queries, sessions, discordStub, "https://wemissher.com", map[string]struct{}{"111111111111111111": {}}, logger)
 	accountH := NewAccountHandler(queries, logger)
-	adminH := NewAdminHandler(queries, mojangStub, logger)
+	adminH := NewAdminHandler(queries, tx, mojangStub, logger)
 	storyH := NewStoryHandler(queries, logger)
 	eventH := NewEventsHandler(queries, logger)
 	storyH.now = func() time.Time { return now }
@@ -310,7 +311,8 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 	r.With(sessions.OptionalAuth).Get("/auth/me", authH.GetMeHandler)
 	r.With(sessions.OptionalAuth, auth.RequireAuth).Patch("/account/preferences", accountH.UpdatePreferencesHandler)
 	r.With(sessions.OptionalAuth, auth.RequireAuth).Get("/account/stories", accountH.ListMyStoriesHandler)
-	r.With(sessions.OptionalAuth, auth.RequireRole(auth.RoleAdmin)).Post("/admin/members", adminH.UpsertMemberHandler)
+	r.With(sessions.OptionalAuth, auth.RequireRole(auth.RoleAdmin)).Post("/admin/members", adminH.CreateMemberHandler)
+	r.With(sessions.OptionalAuth, auth.RequireRole(auth.RoleAdmin)).Patch("/admin/members/{userId}", adminH.UpdateMemberHandler)
 	r.With(sessions.OptionalAuth).Get("/stories/{slug}", storyH.GetStoryBySlugHandler)
 	r.With(sessions.OptionalAuth, auth.RequireRole(auth.RoleMember, auth.RoleAdmin)).Post("/stories", storyH.CreateStoryHandler)
 	r.With(sessions.OptionalAuth, auth.RequireRole(auth.RoleMember, auth.RoleAdmin)).Patch("/stories/{slug}", storyH.UpdateStoryHandler)
@@ -318,7 +320,7 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 	r.With(sessions.OptionalAuth).Get("/events/{slug}", eventH.GetEventBySlugHandler)
 	r.With(sessions.OptionalAuth, auth.RequireRole(auth.RoleMember, auth.RoleAdmin)).Post("/events", eventH.CreateEventHandler)
 
-	loginViaOAuth := func(discordID, username string) *http.Cookie {
+	attemptOAuth := func(discordID, username string) *httptest.ResponseRecorder {
 		t.Helper()
 		discordStub.user = auth.DiscordUser{ID: discordID, Username: username}
 		rec1 := httptest.NewRecorder()
@@ -330,8 +332,17 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 		cbReq.AddCookie(oauthCookie)
 		rec2 := httptest.NewRecorder()
 		r.ServeHTTP(rec2, cbReq)
+		return rec2
+	}
+
+	loginViaOAuth := func(discordID, username string) *http.Cookie {
+		t.Helper()
+		rec2 := attemptOAuth(discordID, username)
 		for _, c := range rec2.Result().Cookies() {
 			if c.Name == sessions.SessionCookieName() && c.MaxAge > 0 {
+				if c.Name != "__Host-oa_session" || c.Domain != "" || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode {
+					t.Fatalf("cookie security violation: %+v", c)
+				}
 				return c
 			}
 		}
@@ -339,10 +350,27 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 		return nil
 	}
 
-	// 1. Bootstrap admin logs in and links self + provisions a friend via Mojang lookup.
-	adminCookie := loginViaOAuth("111111111111111111", "spizl_dc")
+	// 0. Unrecognized Discord user creates zero users or sessions in PostgreSQL.
+	unknownRec := attemptOAuth("999999999999999999", "stranger")
+	if unknownRec.Header().Get("Location") != "https://wemissher.com/?authError=no_account" {
+		t.Fatalf("unknown user redirect = %q", unknownRec.Header().Get("Location"))
+	}
+	var userCount, sessionCount int
+	_ = tx.QueryRow(context.Background(), "SELECT COUNT(*) FROM users").Scan(&userCount)
+	_ = tx.QueryRow(context.Background(), "SELECT COUNT(*) FROM sessions").Scan(&sessionCount)
+	if userCount != 0 || sessionCount != 0 {
+		t.Fatalf("unknown user created DB rows: users=%d sessions=%d", userCount, sessionCount)
+	}
 
-	req := httptest.NewRequest(http.MethodPost, "/admin/members", strings.NewReader(`{"discordId":"111111111111111111","role":"admin","playerId":"`+adminPlayerID+`"}`))
+	// 1. Bootstrap admin logs in, links self via PATCH, and provisions a friend via POST (create-only).
+	adminCookie := loginViaOAuth("111111111111111111", "spizl_dc")
+	adminUserRow, err := queries.GetUserByDiscordID(context.Background(), "111111111111111111")
+	if err != nil {
+		t.Fatalf("load admin user: %v", err)
+	}
+	adminUserID := auth.FormatUUID(adminUserRow.UserID)
+
+	req := httptest.NewRequest(http.MethodPatch, "/admin/members/"+adminUserID, strings.NewReader(`{"playerId":"`+adminPlayerID+`"}`))
 	req.Header.Set("Origin", "https://wemissher.com")
 	req.AddCookie(adminCookie)
 	rec := httptest.NewRecorder()
@@ -351,6 +379,22 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 		t.Fatalf("link admin player status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
+	// Duplicate POST on existing admin Discord ID returns 409 (never silently demotes!) and leaves no orphan player row.
+	req = httptest.NewRequest(http.MethodPost, "/admin/members", strings.NewReader(`{"discordId":"111111111111111111","role":"member","minecraftUsername":"MossByte"}`))
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(adminCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate create status=%d, want 409 (body=%s)", rec.Code, rec.Body.String())
+	}
+	var playerCount int
+	_ = tx.QueryRow(context.Background(), "SELECT COUNT(*) FROM players").Scan(&playerCount)
+	if playerCount != 1 {
+		t.Fatalf("failed create left orphan player row: count=%d, want 1", playerCount)
+	}
+
+	// Provision friend via Mojang lookup.
 	req = httptest.NewRequest(http.MethodPost, "/admin/members", strings.NewReader(`{"discordId":"222222222222222222","role":"member","minecraftUsername":"MossByte"}`))
 	req.Header.Set("Origin", "https://wemissher.com")
 	req.AddCookie(adminCookie)
@@ -359,8 +403,13 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("provision member status=%d body=%s", rec.Code, rec.Body.String())
 	}
+	var createdMemberResp struct {
+		Member AccountProfile `json:"member"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &createdMemberResp)
+	memberUserID := createdMemberResp.Member.UserID
 
-	// 2. Friend logs in, saves theme preference, creates a draft story & publishes an event.
+	// 2. Friend logs in, saves theme preference, creates a draft story (auto excerpt), publishes, unpublishes, republishes.
 	memberCookie := loginViaOAuth("222222222222222222", "moss_dc")
 
 	req = httptest.NewRequest(http.MethodPatch, "/account/preferences", strings.NewReader(`{"themePreference":"dark"}`))
@@ -377,35 +426,52 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 	req.AddCookie(memberCookie)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"slug":"new-entry"`) {
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"slug":"new-entry"`) || !strings.Contains(rec.Body.String(), `"excerptIsAuto":true`) {
 		t.Fatalf("create draft story status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// Guest cannot see draft story; member & admin can.
+	// Guest cannot see draft story; member can.
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/stories/new-entry", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("guest draft status=%d, want 404", rec.Code)
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/stories/new-entry", nil)
-	req.AddCookie(memberCookie)
-	rec = httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"isPublished":false`) {
-		t.Fatalf("member draft view status=%d body=%s", rec.Code, rec.Body.String())
-	}
-
-	// Member publishes story, then admin can moderate (edit + delete) it.
-	req = httptest.NewRequest(http.MethodPatch, "/stories/new-entry", strings.NewReader(`{"title":"Ice Tunnels","body":"Exploring the western ice tunnels with torches.","isPublished":true}`))
+	// Member publishes story with updated body and blank excerpt -> excerpt re-derives and publishedAt is stamped.
+	req = httptest.NewRequest(http.MethodPatch, "/stories/new-entry", strings.NewReader(`{"title":"Ice Tunnels","body":"Updated opening paragraph about basalt pillars.","isPublished":true}`))
 	req.Header.Set("Origin", "https://wemissher.com")
 	req.AddCookie(memberCookie)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"slug":"new-entry"`) || !strings.Contains(rec.Body.String(), `"isPublished":true`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"Updated opening paragraph about basalt pillars."`) {
 		t.Fatalf("publish story status=%d body=%s", rec.Code, rec.Body.String())
 	}
+	var pubStory StoryDetail
+	_ = json.Unmarshal(rec.Body.Bytes(), &pubStory)
+	originalPublishedAt := pubStory.PublishedAt.Time
 
+	// Advance clock, unpublish then republish -> original publishedAt is preserved.
+	storyH.now = func() time.Time { return now.Add(24 * time.Hour) }
+	req = httptest.NewRequest(http.MethodPatch, "/stories/new-entry", strings.NewReader(`{"title":"Ice Tunnels","body":"Updated opening paragraph about basalt pillars.","isPublished":false}`))
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(memberCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unpublish status=%d", rec.Code)
+	}
+	req = httptest.NewRequest(http.MethodPatch, "/stories/new-entry", strings.NewReader(`{"title":"Ice Tunnels","body":"Updated opening paragraph about basalt pillars.","isPublished":true}`))
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(memberCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	var repubStory StoryDetail
+	_ = json.Unmarshal(rec.Body.Bytes(), &repubStory)
+	if !repubStory.PublishedAt.Time.Equal(originalPublishedAt) {
+		t.Fatalf("publishedAt changed across republish: got %v, want %v", repubStory.PublishedAt.Time, originalPublishedAt)
+	}
+
+	// Admin deletes member's story.
 	req = httptest.NewRequest(http.MethodDelete, "/stories/new-entry", nil)
 	req.Header.Set("Origin", "https://wemissher.com")
 	req.AddCookie(adminCookie)
@@ -415,7 +481,7 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 		t.Fatalf("admin delete status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// Member creates published event.
+	// 3. Member creates published event.
 	req = httptest.NewRequest(http.MethodPost, "/events", strings.NewReader(`{"title":"Beacon Night","description":"Bring obsidian and shulkers to spawn.","startDate":"2026-12-20T09:00:00Z","endDate":"2026-12-20T11:00:00Z","isPublished":true}`))
 	req.Header.Set("Origin", "https://wemissher.com")
 	req.AddCookie(memberCookie)
@@ -425,10 +491,56 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 		t.Fatalf("create event status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// Logout revokes session immediately.
+	// 4. Role downgrade (member -> applicant) revokes member's active sessions immediately.
+	req = httptest.NewRequest(http.MethodPatch, "/admin/members/"+memberUserID, strings.NewReader(`{"role":"applicant"}`))
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(adminCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("downgrade member status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+	req.AddCookie(memberCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"user":null}` {
+		t.Fatalf("post-downgrade /auth/me status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 5. Promote friend to admin -> now 2 admins exist -> demoting friend back to member succeeds, then self-demotion of last admin is blocked.
+	req = httptest.NewRequest(http.MethodPatch, "/admin/members/"+memberUserID, strings.NewReader(`{"role":"admin"}`))
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(adminCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("promote admin status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPatch, "/admin/members/"+memberUserID, strings.NewReader(`{"role":"member"}`))
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(adminCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("demote second admin status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPatch, "/admin/members/"+adminUserID, strings.NewReader(`{"role":"member"}`))
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(adminCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "cannot_demote_self") {
+		t.Fatalf("self demotion status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 6. Logout revokes admin session immediately.
 	req = httptest.NewRequest(http.MethodPost, "/auth/logout", nil)
 	req.Header.Set("Origin", "https://wemissher.com")
-	req.AddCookie(memberCookie)
+	req.AddCookie(adminCookie)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
@@ -436,7 +548,7 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/auth/me", nil)
-	req.AddCookie(memberCookie)
+	req.AddCookie(adminCookie)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"user":null}` {

@@ -20,6 +20,7 @@ SELECT
   s.slug,
   s.title,
   s.excerpt,
+  s.excerpt_is_auto,
   s.body,
   s.is_published,
   s.published_at,
@@ -85,19 +86,21 @@ INSERT INTO stories (
   title,
   body,
   excerpt,
+  excerpt_is_auto,
   slug,
   created_at,
   updated_at,
   is_published,
   published_at
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING
   story_id,
   author_id,
   title,
   body,
   excerpt,
+  excerpt_is_auto,
   slug,
   created_at,
   updated_at,
@@ -110,9 +113,10 @@ SET
   title = $2,
   body = $3,
   excerpt = $4,
-  is_published = $5,
-  published_at = $6,
-  updated_at = $7
+  excerpt_is_auto = $5,
+  is_published = $6,
+  published_at = $7,
+  updated_at = $8
 WHERE story_id = $1
 RETURNING
   story_id,
@@ -120,6 +124,7 @@ RETURNING
   title,
   body,
   excerpt,
+  excerpt_is_auto,
   slug,
   created_at,
   updated_at,

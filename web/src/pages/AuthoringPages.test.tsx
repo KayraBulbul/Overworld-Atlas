@@ -95,6 +95,57 @@ describe('StoryEditorPage & EventEditorPage', () => {
     })
   })
 
+  it('keeps the excerpt input blank when editing a story whose excerpt was auto-generated', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.endsWith('/stories/auto-excerpt-story')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              slug: 'auto-excerpt-story',
+              title: 'Auto Excerpt Story',
+              excerpt: 'Opening paragraph derived automatically.',
+              excerptIsAuto: true,
+              body: 'Opening paragraph derived automatically.',
+              author: {
+                minecraftId: memberUser.player!.minecraftId,
+                username: 'MossByte',
+              },
+              publishedAt: null,
+              updatedAt: '2026-12-08T10:00:00Z',
+              isPublished: false,
+              canManage: true,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        )
+      }
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    })
+
+    renderWithQueryClient(
+      <MemoryRouter initialEntries={['/stories/auto-excerpt-story/edit']}>
+        <AuthContext
+          value={{
+            user: memberUser,
+            isLoading: false,
+            isError: false,
+            persistThemePreference: () => {},
+          }}
+        >
+          <Routes>
+            <Route path="/stories/:slug/edit" element={<StoryEditorPage />} />
+          </Routes>
+        </AuthContext>
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Title')).toHaveValue('Auto Excerpt Story')
+    })
+    expect(screen.getByLabelText('Excerpt (optional)')).toHaveValue('')
+  })
+
   it('converts Melbourne event datetimes to UTC ISO when publishing an event', async () => {
     const user = userEvent.setup()
     let sentBody: Record<string, unknown> | null = null
