@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { buildPlayerHeadUrl, playerHeadFallbackUrl } from './serverStatusApi'
 
 type PlayerHeadProps = {
@@ -7,11 +7,8 @@ type PlayerHeadProps = {
 }
 
 export function PlayerHead({ uuid, size = 'compact' }: PlayerHeadProps) {
-  const [usingFallback, setUsingFallback] = useState(false)
-
-  useEffect(() => {
-    setUsingFallback(false)
-  }, [uuid])
+  const [failedUuid, setFailedUuid] = useState<string | null>(null)
+  const usingFallback = failedUuid === uuid
 
   return (
     <span
@@ -28,7 +25,7 @@ export function PlayerHead({ uuid, size = 'compact' }: PlayerHeadProps) {
         loading="lazy"
         onError={() => {
           if (!usingFallback) {
-            setUsingFallback(true)
+            setFailedUuid(uuid)
           }
         }}
       />

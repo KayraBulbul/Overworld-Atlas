@@ -51,11 +51,17 @@
     }
   }
 
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+
   .access-dialog {
     position: fixed;
     z-index: 100;
     top: 50%;
     left: 50%;
+    margin: 0;
+    max-width: none;
     width: min(calc(100% - 2rem), 52rem);
     max-height: min(90vh, 56rem);
     padding: clamp(1.5rem, 4vw, 3.5rem);
@@ -63,6 +69,13 @@
     transform: translate(-50%, -50%);
     border: 1px solid var(--border-strong);
     background: var(--surface-strong);
+    color: var(--text);
+
+    &::backdrop {
+      background: rgb(19 17 15 / 72%);
+      backdrop-filter: blur(3px);
+      animation: overlay-in 160ms ease-out;
+    }
     box-shadow: 10px 10px 0 rgb(0 0 0 / 24%);
     animation: dialog-in 180ms ease-out;
 
@@ -225,10 +238,6 @@
       background: var(--accent);
     }
 
-    &[data-kind='unavailable'] .content-state-marker {
-      background: var(--text-muted);
-    }
-
     & .eyebrow {
       margin-bottom: 0.35rem;
     }
@@ -355,15 +364,6 @@
 
   .dialog-heading {
     padding-right: 3rem;
-  }
-
-  .dialog-overlay {
-    position: fixed;
-    z-index: 90;
-    inset: 0;
-    background: rgb(19 17 15 / 72%);
-    backdrop-filter: blur(3px);
-    animation: overlay-in 160ms ease-out;
   }
 
   .discord-preview-button {

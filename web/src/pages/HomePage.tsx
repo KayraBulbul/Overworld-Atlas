@@ -6,6 +6,7 @@ import {
   formatStoryDate,
 } from '../api/dateTime'
 import { ContentState } from '../components/content/ContentState'
+import { MapPreview } from '../components/content/MapPreview'
 import { CopyServerAddressButton } from '../components/server/CopyServerAddressButton'
 import { screenshots, siteContent } from '../content/siteContent'
 import { useAccessPreview } from '../features/access/accessContext'
@@ -171,20 +172,7 @@ export function HomePage() {
                 <span>+</span>
               </div>
             </div>
-            <div
-              className="map-preview"
-              role="img"
-              aria-label="Stylised placeholder map with rivers, routes, and settlement markers"
-            >
-              <div className="map-contours" aria-hidden="true" />
-              <span className="map-river" aria-hidden="true" />
-              <span className="map-road road-north" aria-hidden="true" />
-              <span className="map-road road-south" aria-hidden="true" />
-              <span className="map-place place-main">Main settlement</span>
-              <span className="map-place place-quarry">Old quarry</span>
-              <span className="map-place place-harbour">Western harbour</span>
-              <span className="map-scale">Preview map / Not live</span>
-            </div>
+            <MapPreview ariaLabel="Stylised placeholder map with rivers, routes, and settlement markers" />
             <div className="map-window-footer">
               <span>Static atlas preview / Not live</span>
               <Link to="/map">
@@ -243,13 +231,9 @@ export function HomePage() {
                     <div>
                       <p className="story-meta">
                         Archive entry /{' '}
-                        {story.publishedAt ? (
-                          <time dateTime={story.publishedAt}>
-                            {formatStoryDate(story.publishedAt)}
-                          </time>
-                        ) : (
-                          <span>{formatStoryDate(story.publishedAt)}</span>
-                        )}
+                        <time dateTime={story.publishedAt ?? undefined}>
+                          {formatStoryDate(story.publishedAt)}
+                        </time>
                       </p>
                       <h3>
                         <Link

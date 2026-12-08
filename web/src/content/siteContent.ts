@@ -1,7 +1,16 @@
 import featuredSettlement640 from '../assets/settlements/featured-settlement-640.webp'
 import featuredSettlement1280 from '../assets/settlements/featured-settlement-1280.webp'
 import featuredSettlement1920 from '../assets/settlements/featured-settlement-1920.webp'
-import type { ScreenshotPreview } from '../types/content'
+
+export type ScreenshotPreview = {
+  id: string
+  title: string
+  contributor: string
+  capturedAt: string
+  dateLabel: string
+  alt: string
+  tone: 'dawn' | 'cavern' | 'harbour' | 'nether' | 'snow' | 'village'
+}
 
 export const siteContent = {
   server: {

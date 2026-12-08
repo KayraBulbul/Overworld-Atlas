@@ -8,16 +8,9 @@ import type {
   EventsPage as EventsPageData,
 } from '../features/events/eventsApi'
 import { useEvents } from '../features/events/useEvents'
+import { parsePageParam } from '../hooks/usePageParam'
 
 const eventsPageSize = 12
-
-function parsePageParam(raw: string | null) {
-  if (!raw) {
-    return 1
-  }
-  const parsed = Number.parseInt(raw, 10)
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1
-}
 
 export function EventsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -214,10 +207,7 @@ function EventSection({
 
           {data && onPageChange ? (
             <PaginationNav
-              page={data.page}
-              totalPages={data.totalPages}
-              hasPrevious={data.hasPrevious}
-              hasNext={data.hasNext}
+              meta={data}
               onPageChange={onPageChange}
               label={`${title} pagination`}
             />

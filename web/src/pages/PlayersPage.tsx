@@ -7,16 +7,9 @@ import { usePlayers } from '../features/players/usePlayers'
 import { PlayerHead } from '../features/server-status/PlayerHead'
 import { getServerStatusPresentation } from '../features/server-status/serverStatusPresentation'
 import { useServerStatus } from '../features/server-status/useServerStatus'
+import { parsePageParam } from '../hooks/usePageParam'
 
 const playersPageSize = 12
-
-function parsePageParam(raw: string | null) {
-  if (!raw) {
-    return 1
-  }
-  const parsed = Number.parseInt(raw, 10)
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1
-}
 
 function normalizeUuid(value: string) {
   return value.replace(/-/g, '').toLowerCase()
@@ -234,10 +227,7 @@ export function PlayersPage() {
             </div>
 
             <PaginationNav
-              page={playersQuery.data.page}
-              totalPages={playersQuery.data.totalPages}
-              hasPrevious={playersQuery.data.hasPrevious}
-              hasNext={playersQuery.data.hasNext}
+              meta={playersQuery.data}
               onPageChange={(nextPage) => updateParams(nextPage, activeSearch)}
               label="Player directory pagination"
             />

@@ -6,10 +6,11 @@ import { ThemeToggle } from './ThemeToggle'
 
 describe('ThemeToggle', () => {
   beforeEach(() => {
+    localStorage.clear()
     document.documentElement.dataset.theme = 'light'
   })
 
-  it('starts in light mode and toggles guest theme state', async () => {
+  it('starts in light mode when no preference is stored and persists toggles', async () => {
     const user = userEvent.setup()
 
     render(
@@ -22,6 +23,22 @@ describe('ThemeToggle', () => {
     expect(document.documentElement).toHaveAttribute('data-theme', 'light')
 
     await user.click(toggle)
+
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
+    expect(localStorage.getItem('theme')).toBe('dark')
+    expect(
+      screen.getByRole('button', { name: 'Switch to light mode' }),
+    ).toBeInTheDocument()
+  })
+
+  it('restores an explicit stored theme preference across reloads', () => {
+    localStorage.setItem('theme', 'dark')
+
+    render(
+      <ThemeProvider>
+        <ThemeToggle />
+      </ThemeProvider>,
+    )
 
     expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
     expect(

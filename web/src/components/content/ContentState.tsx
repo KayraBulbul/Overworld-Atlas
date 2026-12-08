@@ -1,5 +1,5 @@
 type ContentStateProps = {
-  kind: 'loading' | 'error' | 'unavailable'
+  kind: 'loading' | 'error'
   title: string
   message: string
   actionLabel?: string
@@ -9,7 +9,6 @@ type ContentStateProps = {
 const labels = {
   loading: 'Loading',
   error: 'Something went wrong',
-  unavailable: 'Currently unavailable',
 } as const
 
 export function ContentState({

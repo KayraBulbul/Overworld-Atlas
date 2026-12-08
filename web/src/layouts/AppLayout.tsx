@@ -1,7 +1,6 @@
-import { Outlet } from 'react-router-dom'
+import { Outlet, ScrollRestoration } from 'react-router-dom'
 import { SiteFooter } from '../components/site/SiteFooter'
 import { SiteHeader } from '../components/site/SiteHeader'
-import { ScrollToLocation } from '../components/site/ScrollToLocation'
 
 export function AppLayout() {
   return (
@@ -9,7 +8,7 @@ export function AppLayout() {
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
-      <ScrollToLocation />
+      <ScrollRestoration getKey={(location) => location.pathname} />
       <SiteHeader />
       <main id="main-content">
         <Outlet />

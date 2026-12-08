@@ -5,17 +5,10 @@ import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
 import { PaginationNav } from '../components/content/PaginationNav'
 import { prefetchStory, useStories } from '../features/stories/useStories'
+import { parsePageParam } from '../hooks/usePageParam'
 
 const storiesPageSize = 12
 const storyTones = ['river', 'forest', 'ember', 'stone'] as const
-
-function parsePageParam(raw: string | null) {
-  if (!raw) {
-    return 1
-  }
-  const parsed = Number.parseInt(raw, 10)
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1
-}
 
 export function StoriesPage() {
   const queryClient = useQueryClient()
@@ -108,13 +101,9 @@ export function StoriesPage() {
                     <div>
                       <p className="story-meta">
                         By {story.author.username} /{' '}
-                        {story.publishedAt ? (
-                          <time dateTime={story.publishedAt}>
-                            {formatStoryDate(story.publishedAt)}
-                          </time>
-                        ) : (
-                          <span>{formatStoryDate(story.publishedAt)}</span>
-                        )}
+                        <time dateTime={story.publishedAt ?? undefined}>
+                          {formatStoryDate(story.publishedAt)}
+                        </time>
                       </p>
                       <h2>
                         <Link
@@ -146,10 +135,7 @@ export function StoriesPage() {
             </div>
 
             <PaginationNav
-              page={storiesQuery.data.page}
-              totalPages={storiesQuery.data.totalPages}
-              hasPrevious={storiesQuery.data.hasPrevious}
-              hasNext={storiesQuery.data.hasNext}
+              meta={storiesQuery.data}
               onPageChange={handlePageChange}
               label="Story archive pagination"
             />
