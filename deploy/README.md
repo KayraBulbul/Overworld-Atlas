@@ -23,7 +23,7 @@ Connect this GitHub repository to Cloudflare Pages:
 
 During `vite build`, `web/vite.config.ts` automatically generates `dist/_headers` with immutable caching for hashed `/assets/*`, 30-day caching for `/fonts/*`, and a strict CSP (zero `'unsafe-inline'`, locked to the exact `VITE_API_BASE_URL` and `VITE_BLUEMAP_URL` origins).
 
-*(Note: Cloudflare Pages preview URLs `*.pages.dev` will not match production `CORS_ALLOWED_ORIGIN` or `frame-ancestors`; test live API/map integration on the custom domain.)*
+*(Note: Cloudflare Pages preview builds also run with `CF_PAGES=1` and `mode=production`, so set `VITE_API_BASE_URL` in both the Production and Preview environments. Preview URLs `*.pages.dev` will not match production `CORS_ALLOWED_ORIGIN` or `frame-ancestors`; test live API/map integration on the custom domain.)*
 
 ## 2. Cloudflare Tunnel & Edge Caching
 

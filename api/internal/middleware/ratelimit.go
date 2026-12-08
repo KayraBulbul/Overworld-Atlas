@@ -59,13 +59,15 @@ func (s *rateLimiterStore) allow(key string) bool {
 	entry, ok := s.visitors[key]
 	if !ok {
 		if len(s.visitors) >= rateLimiterMaxEntries {
-			// Reclaim expired entries before shedding new visitors.
-			for k, v := range s.visitors {
-				if now.Sub(v.lastSeen) > rateLimiterEntryTTL {
-					delete(s.visitors, k)
+			// Rate-limit overflow rescans to once per second so a flood doesn't rescan under lock on every packet.
+			if now.Sub(s.lastSweep) >= time.Second {
+				for k, v := range s.visitors {
+					if now.Sub(v.lastSeen) > rateLimiterEntryTTL {
+						delete(s.visitors, k)
+					}
 				}
+				s.lastSweep = now
 			}
-			s.lastSweep = now
 			if len(s.visitors) >= rateLimiterMaxEntries {
 				return false
 			}
