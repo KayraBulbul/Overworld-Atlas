@@ -14,3 +14,11 @@ web/dist/
 .DS_Store
 .idea/
 .vscode/
+
+# Local agent instructions and task briefs
+AGENTS.md
+CLAUDE.md
+PRODUCT_REQUIREMENTS.md
+.agents/
+.claude/
+TODO.md

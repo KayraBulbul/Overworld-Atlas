@@ -1,8 +1,38 @@
-import { tw } from '../styles/tailwindStyles'
+import { Link, useSearchParams } from 'react-router-dom'
+import { formatStoryDate } from '../api/dateTime'
+import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
-import { stories } from '../content/siteContent'
+import { PaginationNav } from '../components/content/PaginationNav'
+import { useStories } from '../features/stories/useStories'
+import { tw } from '../styles/tailwindStyles'
+
+const storiesPageSize = 12
+const storyTones = ['river', 'forest', 'ember', 'stone'] as const
+
+function parsePageParam(raw: string | null) {
+  if (!raw) {
+    return 1
+  }
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1
+}
 
 export function StoriesPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const page = parsePageParam(searchParams.get('page'))
+  const storiesQuery = useStories({ page, pageSize: storiesPageSize })
+
+  const stories = storiesQuery.data?.stories ?? []
+  const pageOffset = (page - 1) * storiesPageSize
+
+  function handlePageChange(nextPage: number) {
+    const next = new URLSearchParams()
+    if (nextPage > 1) {
+      next.set('page', String(nextPage))
+    }
+    setSearchParams(next)
+  }
+
   return (
     <>
       <PageMasthead
@@ -10,35 +40,97 @@ export function StoriesPage() {
         eyebrow="Field notes"
         title="Stories from the world"
         description="Build journals, travel logs, and records of the moments worth remembering."
-        note="These stories are static previews until PostgreSQL-backed publishing arrives."
+        note="Published entries are ordered newest first from the Overworld Atlas archive."
       />
       <section
         className={tw('page-shell page-content')}
         aria-label="Story archive"
       >
-        <div className={tw('story-archive')}>
-          {stories.map((story, index) => (
-            <article className={tw('story-archive-entry')} key={story.slug}>
-              <div
-                className={tw('story-artwork story-artwork-large')}
-                data-tone={story.tone}
-                role="img"
-                aria-label={story.artworkLabel}
-              >
-                <span>{String(index + 1).padStart(2, '0')}</span>
-              </div>
-              <div>
-                <p className={tw('story-meta')}>
-                  By {story.author} /{' '}
-                  <time dateTime={story.publishedAt}>{story.dateLabel}</time>
-                </p>
-                <h2>{story.title}</h2>
-                <p>{story.excerpt}</p>
-                <span className={tw('preview-entry-label')}>Preview entry</span>
-              </div>
-            </article>
-          ))}
-        </div>
+        {storiesQuery.isPending ? (
+          <ContentState
+            kind="loading"
+            title="Loading story archive"
+            message="Fetching published stories from the Overworld Atlas archive."
+          />
+        ) : storiesQuery.isError ? (
+          <ContentState
+            kind="error"
+            title="Unable to load stories"
+            message="We could not retrieve the story archive right now. Please try again."
+            actionLabel="Try again"
+            onAction={() => void storiesQuery.refetch()}
+          />
+        ) : stories.length === 0 ? (
+          <div className={tw('archive-empty')} role="status">
+            <p className={tw('eyebrow')}>Archive status</p>
+            <strong>No stories published yet</strong>
+            <p>
+              Field notes, expedition logs, and build journals will appear here
+              once community members publish them.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className={tw('story-archive')}>
+              {stories.map((story, index) => {
+                const entryNumber = pageOffset + index + 1
+                const tone = storyTones[(entryNumber - 1) % storyTones.length]
+
+                return (
+                  <article
+                    className={tw('story-archive-entry')}
+                    data-testid="story-archive-entry"
+                    key={story.slug}
+                  >
+                    <div
+                      className={tw('story-artwork story-artwork-large')}
+                      data-tone={tone}
+                      aria-hidden="true"
+                    >
+                      <span>{String(entryNumber).padStart(2, '0')}</span>
+                    </div>
+                    <div>
+                      <p className={tw('story-meta')}>
+                        By {story.author.username} /{' '}
+                        {story.publishedAt ? (
+                          <time dateTime={story.publishedAt}>
+                            {formatStoryDate(story.publishedAt)}
+                          </time>
+                        ) : (
+                          <span>{formatStoryDate(story.publishedAt)}</span>
+                        )}
+                      </p>
+                      <h2>
+                        <Link
+                          className={tw('editorial-heading-link')}
+                          to={`/stories/${encodeURIComponent(story.slug)}`}
+                        >
+                          {story.title}
+                        </Link>
+                      </h2>
+                      <p>{story.excerpt}</p>
+                      <Link
+                        className={tw('read-more-link')}
+                        to={`/stories/${encodeURIComponent(story.slug)}`}
+                      >
+                        Read story <span aria-hidden="true">-&gt;</span>
+                      </Link>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+
+            <PaginationNav
+              page={storiesQuery.data.page}
+              totalPages={storiesQuery.data.totalPages}
+              hasPrevious={storiesQuery.data.hasPrevious}
+              hasNext={storiesQuery.data.hasNext}
+              onPageChange={handlePageChange}
+              label="Story archive pagination"
+            />
+          </>
+        )}
       </section>
     </>
   )

@@ -1,25 +1,3 @@
-export type StoryPreview = {
-  slug: string
-  title: string
-  excerpt: string
-  author: string
-  publishedAt: string
-  dateLabel: string
-  artworkLabel: string
-  tone: 'river' | 'forest' | 'ember' | 'stone'
-}
-
-export type EventPreview = {
-  slug: string
-  title: string
-  description: string
-  organiser: string
-  startsAt: string
-  dateLabel: string
-  timeLabel: string
-  period: 'upcoming' | 'past'
-}
-
 export type ScreenshotPreview = {
   id: string
   title: string
