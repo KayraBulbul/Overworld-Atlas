@@ -39,6 +39,105 @@ func (q *Queries) CountEvents(ctx context.Context, arg CountEventsParams) (int64
 	return count, err
 }
 
+const createEvent = `-- name: CreateEvent :one
+INSERT INTO events (
+  event_id,
+  organiser_id,
+  title,
+  description,
+  slug,
+  start_date,
+  end_date,
+  created_at,
+  updated_at,
+  is_published,
+  published_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING
+  event_id,
+  organiser_id,
+  title,
+  description,
+  slug,
+  start_date,
+  end_date,
+  created_at,
+  updated_at,
+  is_published,
+  published_at
+`
+
+type CreateEventParams struct {
+	EventID     pgtype.UUID        `json:"event_id"`
+	OrganiserID pgtype.UUID        `json:"organiser_id"`
+	Title       string             `json:"title"`
+	Description string             `json:"description"`
+	Slug        string             `json:"slug"`
+	StartDate   pgtype.Timestamptz `json:"start_date"`
+	EndDate     pgtype.Timestamptz `json:"end_date"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	IsPublished bool               `json:"is_published"`
+	PublishedAt pgtype.Timestamptz `json:"published_at"`
+}
+
+func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (Event, error) {
+	row := q.db.QueryRow(ctx, createEvent,
+		arg.EventID,
+		arg.OrganiserID,
+		arg.Title,
+		arg.Description,
+		arg.Slug,
+		arg.StartDate,
+		arg.EndDate,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.IsPublished,
+		arg.PublishedAt,
+	)
+	var i Event
+	err := row.Scan(
+		&i.EventID,
+		&i.OrganiserID,
+		&i.Title,
+		&i.Description,
+		&i.Slug,
+		&i.StartDate,
+		&i.EndDate,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.IsPublished,
+		&i.PublishedAt,
+	)
+	return i, err
+}
+
+const deleteEvent = `-- name: DeleteEvent :exec
+DELETE FROM events
+WHERE event_id = $1
+`
+
+func (q *Queries) DeleteEvent(ctx context.Context, eventID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteEvent, eventID)
+	return err
+}
+
+const eventSlugExists = `-- name: EventSlugExists :one
+SELECT EXISTS (
+  SELECT 1
+  FROM events
+  WHERE slug = $1
+)
+`
+
+func (q *Queries) EventSlugExists(ctx context.Context, slug string) (bool, error) {
+	row := q.db.QueryRow(ctx, eventSlugExists, slug)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const getEventBySlug = `-- name: GetEventBySlug :one
 SELECT
   e.slug,
@@ -83,6 +182,136 @@ func (q *Queries) GetEventBySlug(ctx context.Context, slug string) (GetEventBySl
 		&i.Username,
 	)
 	return i, err
+}
+
+const getEventBySlugAnyStatus = `-- name: GetEventBySlugAnyStatus :one
+SELECT
+  e.event_id,
+  e.organiser_id,
+  e.slug,
+  e.title,
+  e.description,
+  e.start_date,
+  e.end_date,
+  e.is_published,
+  e.published_at,
+  e.created_at,
+  e.updated_at,
+  p.minecraft_id,
+  p.username
+FROM events AS e
+JOIN players AS p
+  ON e.organiser_id = p.player_id
+WHERE e.slug = $1
+`
+
+type GetEventBySlugAnyStatusRow struct {
+	EventID     pgtype.UUID        `json:"event_id"`
+	OrganiserID pgtype.UUID        `json:"organiser_id"`
+	Slug        string             `json:"slug"`
+	Title       string             `json:"title"`
+	Description string             `json:"description"`
+	StartDate   pgtype.Timestamptz `json:"start_date"`
+	EndDate     pgtype.Timestamptz `json:"end_date"`
+	IsPublished bool               `json:"is_published"`
+	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	MinecraftID pgtype.UUID        `json:"minecraft_id"`
+	Username    string             `json:"username"`
+}
+
+func (q *Queries) GetEventBySlugAnyStatus(ctx context.Context, slug string) (GetEventBySlugAnyStatusRow, error) {
+	row := q.db.QueryRow(ctx, getEventBySlugAnyStatus, slug)
+	var i GetEventBySlugAnyStatusRow
+	err := row.Scan(
+		&i.EventID,
+		&i.OrganiserID,
+		&i.Slug,
+		&i.Title,
+		&i.Description,
+		&i.StartDate,
+		&i.EndDate,
+		&i.IsPublished,
+		&i.PublishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MinecraftID,
+		&i.Username,
+	)
+	return i, err
+}
+
+const listEventsByOrganiser = `-- name: ListEventsByOrganiser :many
+SELECT
+  e.event_id,
+  e.organiser_id,
+  e.slug,
+  e.title,
+  e.description,
+  e.start_date,
+  e.end_date,
+  e.is_published,
+  e.published_at,
+  e.created_at,
+  e.updated_at,
+  p.minecraft_id,
+  p.username
+FROM events AS e
+JOIN players AS p
+  ON e.organiser_id = p.player_id
+WHERE e.organiser_id = $1
+ORDER BY e.start_date DESC, e.event_id DESC
+`
+
+type ListEventsByOrganiserRow struct {
+	EventID     pgtype.UUID        `json:"event_id"`
+	OrganiserID pgtype.UUID        `json:"organiser_id"`
+	Slug        string             `json:"slug"`
+	Title       string             `json:"title"`
+	Description string             `json:"description"`
+	StartDate   pgtype.Timestamptz `json:"start_date"`
+	EndDate     pgtype.Timestamptz `json:"end_date"`
+	IsPublished bool               `json:"is_published"`
+	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	MinecraftID pgtype.UUID        `json:"minecraft_id"`
+	Username    string             `json:"username"`
+}
+
+func (q *Queries) ListEventsByOrganiser(ctx context.Context, organiserID pgtype.UUID) ([]ListEventsByOrganiserRow, error) {
+	rows, err := q.db.Query(ctx, listEventsByOrganiser, organiserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEventsByOrganiserRow
+	for rows.Next() {
+		var i ListEventsByOrganiserRow
+		if err := rows.Scan(
+			&i.EventID,
+			&i.OrganiserID,
+			&i.Slug,
+			&i.Title,
+			&i.Description,
+			&i.StartDate,
+			&i.EndDate,
+			&i.IsPublished,
+			&i.PublishedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.MinecraftID,
+			&i.Username,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listEventsPage = `-- name: ListEventsPage :many
@@ -169,4 +398,68 @@ func (q *Queries) ListEventsPage(ctx context.Context, arg ListEventsPageParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateEvent = `-- name: UpdateEvent :one
+UPDATE events
+SET
+  title = $2,
+  description = $3,
+  start_date = $4,
+  end_date = $5,
+  is_published = $6,
+  published_at = $7,
+  updated_at = $8
+WHERE event_id = $1
+RETURNING
+  event_id,
+  organiser_id,
+  title,
+  description,
+  slug,
+  start_date,
+  end_date,
+  created_at,
+  updated_at,
+  is_published,
+  published_at
+`
+
+type UpdateEventParams struct {
+	EventID     pgtype.UUID        `json:"event_id"`
+	Title       string             `json:"title"`
+	Description string             `json:"description"`
+	StartDate   pgtype.Timestamptz `json:"start_date"`
+	EndDate     pgtype.Timestamptz `json:"end_date"`
+	IsPublished bool               `json:"is_published"`
+	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) UpdateEvent(ctx context.Context, arg UpdateEventParams) (Event, error) {
+	row := q.db.QueryRow(ctx, updateEvent,
+		arg.EventID,
+		arg.Title,
+		arg.Description,
+		arg.StartDate,
+		arg.EndDate,
+		arg.IsPublished,
+		arg.PublishedAt,
+		arg.UpdatedAt,
+	)
+	var i Event
+	err := row.Scan(
+		&i.EventID,
+		&i.OrganiserID,
+		&i.Title,
+		&i.Description,
+		&i.Slug,
+		&i.StartDate,
+		&i.EndDate,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.IsPublished,
+		&i.PublishedAt,
+	)
+	return i, err
 }

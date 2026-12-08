@@ -41,7 +41,7 @@ function buildCloudflareHeaders(
     "script-src 'self'",
     "style-src 'self'",
     "font-src 'self'",
-    "img-src 'self' https://api.mineatar.io data:",
+    "img-src 'self' https://api.mineatar.io https://cdn.discordapp.com data:",
     `connect-src ${connectSrc}`,
     `frame-src ${frameSrc}`,
     "object-src 'none'",

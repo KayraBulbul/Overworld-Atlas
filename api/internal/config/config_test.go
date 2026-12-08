@@ -7,7 +7,21 @@ import (
 )
 
 func TestLoadDefaultsAndValidation(t *testing.T) {
+	clearAuthEnv := func(t *testing.T) {
+		t.Helper()
+		t.Setenv("WEB_BASE_URL", "")
+		t.Setenv("DISCORD_CLIENT_ID", "")
+		t.Setenv("DISCORD_CLIENT_SECRET", "")
+		t.Setenv("DISCORD_REDIRECT_URI", "")
+		t.Setenv("DISCORD_API_BASE_URL", "")
+		t.Setenv("MOJANG_API_BASE_URL", "")
+		t.Setenv("ADMIN_DISCORD_IDS", "")
+		t.Setenv("SESSION_TTL", "")
+		t.Setenv("COOKIE_SECURE", "")
+	}
+
 	t.Run("applies defaults for optional variables", func(t *testing.T) {
+		clearAuthEnv(t)
 		t.Setenv("API_ADDR", "")
 		t.Setenv("CORS_ALLOWED_ORIGIN", "")
 		t.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/db")
@@ -23,12 +37,80 @@ func TestLoadDefaultsAndValidation(t *testing.T) {
 		if cfg.APIAddress != ":8080" || cfg.CORSAllowedOrigin != "http://localhost:5173" {
 			t.Fatalf("unexpected defaults: %+v", cfg)
 		}
+		if cfg.WebBaseURL != "http://localhost:5173" {
+			t.Fatalf("WebBaseURL = %q, want http://localhost:5173", cfg.WebBaseURL)
+		}
 		if cfg.MinecraftQueryTimeout != 3*time.Second || cfg.MinecraftQueryTTL != 15*time.Second {
 			t.Fatalf("unexpected durations: timeout=%v ttl=%v", cfg.MinecraftQueryTimeout, cfg.MinecraftQueryTTL)
+		}
+		if cfg.SessionTTL != 30*24*time.Hour {
+			t.Fatalf("SessionTTL = %v, want 30 days", cfg.SessionTTL)
+		}
+		if cfg.CookieSecure {
+			t.Fatalf("CookieSecure = true for http localhost, want false")
+		}
+		if cfg.DiscordOAuthEnabled() {
+			t.Fatalf("DiscordOAuthEnabled = true when unset, want false")
+		}
+	})
+
+	t.Run("loads Discord OAuth, admin IDs, and HTTPS cookie defaults", func(t *testing.T) {
+		clearAuthEnv(t)
+		t.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/db")
+		t.Setenv("CORS_ALLOWED_ORIGIN", "https://wemissher.com/")
+		t.Setenv("MINECRAFT_SERVER_HOST", "mc.example.com")
+		t.Setenv("MINECRAFT_SERVER_PORT", "25565")
+		t.Setenv("DISCORD_CLIENT_ID", "123456789012345678")
+		t.Setenv("DISCORD_CLIENT_SECRET", "super-secret")
+		t.Setenv("DISCORD_REDIRECT_URI", "https://api.wemissher.com/api/v1/auth/discord/callback")
+		t.Setenv("ADMIN_DISCORD_IDS", "123456789012345678, 987654321098765432")
+
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if !cfg.DiscordOAuthEnabled() {
+			t.Fatalf("DiscordOAuthEnabled = false, want true")
+		}
+		if !cfg.CookieSecure {
+			t.Fatalf("CookieSecure = false for https, want true")
+		}
+		if cfg.CORSAllowedOrigin != "https://wemissher.com" || cfg.WebBaseURL != "https://wemissher.com" {
+			t.Fatalf("unexpected origins: cors=%q web=%q", cfg.CORSAllowedOrigin, cfg.WebBaseURL)
+		}
+		if len(cfg.AdminDiscordIDs) != 2 {
+			t.Fatalf("AdminDiscordIDs len = %d, want 2", len(cfg.AdminDiscordIDs))
+		}
+	})
+
+	t.Run("rejects partial Discord OAuth configuration", func(t *testing.T) {
+		clearAuthEnv(t)
+		t.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/db")
+		t.Setenv("MINECRAFT_SERVER_HOST", "mc.example.com")
+		t.Setenv("MINECRAFT_SERVER_PORT", "25565")
+		t.Setenv("DISCORD_CLIENT_ID", "123456789012345678")
+
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "DISCORD_CLIENT_ID") {
+			t.Fatalf("Load() error = %v, want partial Discord config error", err)
+		}
+	})
+
+	t.Run("rejects invalid ADMIN_DISCORD_IDS", func(t *testing.T) {
+		clearAuthEnv(t)
+		t.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/db")
+		t.Setenv("MINECRAFT_SERVER_HOST", "mc.example.com")
+		t.Setenv("MINECRAFT_SERVER_PORT", "25565")
+		t.Setenv("ADMIN_DISCORD_IDS", "not-a-snowflake")
+
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "ADMIN_DISCORD_IDS") {
+			t.Fatalf("Load() error = %v, want invalid ADMIN_DISCORD_IDS error", err)
 		}
 	})
 
 	t.Run("rejects missing required variables", func(t *testing.T) {
+		clearAuthEnv(t)
 		t.Setenv("DATABASE_URL", "")
 		t.Setenv("MINECRAFT_SERVER_HOST", "")
 		t.Setenv("MINECRAFT_SERVER_PORT", "")
@@ -42,6 +124,7 @@ func TestLoadDefaultsAndValidation(t *testing.T) {
 	})
 
 	t.Run("rejects invalid or non-positive durations", func(t *testing.T) {
+		clearAuthEnv(t)
 		t.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/db")
 		t.Setenv("MINECRAFT_SERVER_HOST", "mc.example.com")
 		t.Setenv("MINECRAFT_SERVER_PORT", "25565")
@@ -54,6 +137,7 @@ func TestLoadDefaultsAndValidation(t *testing.T) {
 	})
 
 	t.Run("rejects invalid minecraft port", func(t *testing.T) {
+		clearAuthEnv(t)
 		t.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/db")
 		t.Setenv("MINECRAFT_SERVER_HOST", "mc.example.com")
 		t.Setenv("MINECRAFT_SERVER_PORT", "not-a-port")

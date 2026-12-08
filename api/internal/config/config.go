@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -17,16 +18,32 @@ const (
 	defaultCORSAllowedOrigin     = "http://localhost:5173"
 	defaultMinecraftQueryTimeout = 3 * time.Second
 	defaultMinecraftQueryTTL     = 15 * time.Second
+	defaultSessionTTL            = 30 * 24 * time.Hour
+	defaultDiscordAPIBaseURL     = "https://discord.com"
+	defaultMojangAPIBaseURL      = "https://api.mojang.com"
 )
 
 type Config struct {
 	APIAddress            string
 	DatabaseURL           string
 	CORSAllowedOrigin     string
+	WebBaseURL            string
 	MinecraftServerHost   string
 	MinecraftServerPort   string
 	MinecraftQueryTimeout time.Duration
 	MinecraftQueryTTL     time.Duration
+	DiscordClientID       string
+	DiscordClientSecret   string
+	DiscordRedirectURI    string
+	DiscordAPIBaseURL     string
+	MojangAPIBaseURL      string
+	AdminDiscordIDs       map[string]struct{}
+	SessionTTL            time.Duration
+	CookieSecure          bool
+}
+
+func (c Config) DiscordOAuthEnabled() bool {
+	return c.DiscordClientID != "" && c.DiscordClientSecret != "" && c.DiscordRedirectURI != ""
 }
 
 func envOrDefault(key, fallback string) string {
@@ -48,6 +65,37 @@ func durationOrDefault(key string, fallback time.Duration) (time.Duration, error
 	return parsed, nil
 }
 
+func parseHTTPURL(key, raw string) (string, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return "", fmt.Errorf("%s must be a valid http(s) URL, got %q", key, raw)
+	}
+	return strings.TrimRight(raw, "/"), nil
+}
+
+func parseDiscordIDs(raw string) (map[string]struct{}, error) {
+	ids := make(map[string]struct{})
+	if strings.TrimSpace(raw) == "" {
+		return ids, nil
+	}
+	for _, part := range strings.Split(raw, ",") {
+		id := strings.TrimSpace(part)
+		if id == "" {
+			continue
+		}
+		if len(id) < 15 || len(id) > 22 {
+			return nil, fmt.Errorf("ADMIN_DISCORD_IDS contains invalid Discord ID %q", id)
+		}
+		for i := 0; i < len(id); i++ {
+			if id[i] < '0' || id[i] > '9' {
+				return nil, fmt.Errorf("ADMIN_DISCORD_IDS contains non-numeric Discord ID %q", id)
+			}
+		}
+		ids[id] = struct{}{}
+	}
+	return ids, nil
+}
+
 func Load() (Config, error) {
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Config{}, fmt.Errorf("load .env: %w", err)
@@ -63,14 +111,82 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	sessionTTL, err := durationOrDefault("SESSION_TTL", defaultSessionTTL)
+	if err != nil {
+		return Config{}, err
+	}
+
+	corsOrigin := strings.TrimRight(envOrDefault("CORS_ALLOWED_ORIGIN", defaultCORSAllowedOrigin), "/")
+	webBaseRaw := envOrDefault("WEB_BASE_URL", corsOrigin)
+	webBaseURL, err := parseHTTPURL("WEB_BASE_URL", webBaseRaw)
+	if err != nil {
+		return Config{}, err
+	}
+
+	discordAPIBaseURL, err := parseHTTPURL("DISCORD_API_BASE_URL", envOrDefault("DISCORD_API_BASE_URL", defaultDiscordAPIBaseURL))
+	if err != nil {
+		return Config{}, err
+	}
+
+	mojangAPIBaseURL, err := parseHTTPURL("MOJANG_API_BASE_URL", envOrDefault("MOJANG_API_BASE_URL", defaultMojangAPIBaseURL))
+	if err != nil {
+		return Config{}, err
+	}
+
+	adminDiscordIDs, err := parseDiscordIDs(os.Getenv("ADMIN_DISCORD_IDS"))
+	if err != nil {
+		return Config{}, err
+	}
+
+	discordClientID := strings.TrimSpace(os.Getenv("DISCORD_CLIENT_ID"))
+	discordClientSecret := strings.TrimSpace(os.Getenv("DISCORD_CLIENT_SECRET"))
+	discordRedirectURI := strings.TrimSpace(os.Getenv("DISCORD_REDIRECT_URI"))
+
+	discordSetCount := 0
+	if discordClientID != "" {
+		discordSetCount++
+	}
+	if discordClientSecret != "" {
+		discordSetCount++
+	}
+	if discordRedirectURI != "" {
+		discordSetCount++
+	}
+	if discordSetCount > 0 && discordSetCount < 3 {
+		return Config{}, errors.New("DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, and DISCORD_REDIRECT_URI must all be set together")
+	}
+	if discordRedirectURI != "" {
+		if _, err := parseHTTPURL("DISCORD_REDIRECT_URI", discordRedirectURI); err != nil {
+			return Config{}, err
+		}
+	}
+
+	cookieSecure := strings.HasPrefix(webBaseURL, "https://") || strings.HasPrefix(discordRedirectURI, "https://")
+	if rawSecure := strings.TrimSpace(os.Getenv("COOKIE_SECURE")); rawSecure != "" {
+		parsedBool, err := strconv.ParseBool(rawSecure)
+		if err != nil {
+			return Config{}, fmt.Errorf("COOKIE_SECURE must be a boolean, got %q", rawSecure)
+		}
+		cookieSecure = parsedBool
+	}
+
 	cfg := Config{
 		APIAddress:            envOrDefault("API_ADDR", defaultAPIAddress),
 		DatabaseURL:           strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		CORSAllowedOrigin:     envOrDefault("CORS_ALLOWED_ORIGIN", defaultCORSAllowedOrigin),
+		CORSAllowedOrigin:     corsOrigin,
+		WebBaseURL:            webBaseURL,
 		MinecraftServerHost:   strings.TrimSpace(os.Getenv("MINECRAFT_SERVER_HOST")),
 		MinecraftServerPort:   strings.TrimSpace(os.Getenv("MINECRAFT_SERVER_PORT")),
 		MinecraftQueryTimeout: timeout,
 		MinecraftQueryTTL:     ttl,
+		DiscordClientID:       discordClientID,
+		DiscordClientSecret:   discordClientSecret,
+		DiscordRedirectURI:    discordRedirectURI,
+		DiscordAPIBaseURL:     discordAPIBaseURL,
+		MojangAPIBaseURL:      mojangAPIBaseURL,
+		AdminDiscordIDs:       adminDiscordIDs,
+		SessionTTL:            sessionTTL,
+		CookieSecure:          cookieSecure,
 	}
 
 	var missing []string

@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import brandLogo from '../../assets/branding/overworld-atlas-logo.webp'
 import { AccessPreviewProvider } from '../../features/access/AccessPreviewProvider'
+import { AuthContext } from '../../features/auth/authContext'
 import { ThemeProvider } from '../../features/theme/ThemeProvider'
 import { SiteHeader } from './SiteHeader'
 
@@ -124,5 +125,49 @@ describe('SiteHeader', () => {
     await user.keyboard('{Escape}')
     expect(menuButton).toHaveAttribute('aria-expanded', 'false')
     expect(menuButton).toHaveFocus()
+  })
+
+  it('shows an Account link in place of Log In when signed in while preserving nav order', () => {
+    render(
+      <MemoryRouter>
+        <AuthContext
+          value={{
+            user: {
+              userId: 'u1',
+              discordId: '123456789012345678',
+              discordUsername: 'spizl',
+              discordGlobalName: 'Spizl',
+              discordAvatarUrl: null,
+              role: 'admin',
+              themePreference: null,
+              player: {
+                playerId: 'p1',
+                minecraftId: '10000000-0000-0000-0000-000000000001',
+                username: 'Spizl',
+              },
+              canAuthor: true,
+            },
+            isLoading: false,
+            isError: false,
+            persistThemePreference: () => {},
+          }}
+        >
+          <ThemeProvider>
+            <AccessPreviewProvider>
+              <SiteHeader />
+            </AccessPreviewProvider>
+          </ThemeProvider>
+        </AuthContext>
+      </MemoryRouter>,
+    )
+
+    expect(
+      screen.queryByRole('button', { name: 'Log In' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Spizl/i })).toHaveAttribute(
+      'href',
+      '/account',
+    )
+    expect(screen.getByRole('button', { name: 'Join' })).toBeEnabled()
   })
 })

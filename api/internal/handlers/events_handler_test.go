@@ -113,15 +113,16 @@ func TestEventsPageHandler(t *testing.T) {
 
 func TestEventBySlugHandler(t *testing.T) {
 	fixedNow := time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC)
+	eventCols := []string{"event_id", "organiser_id", "slug", "title", "description", "start_date", "end_date", "is_published", "published_at", "created_at", "updated_at", "minecraft_id", "username"}
 
 	t.Run("returns detail with derived status", func(t *testing.T) {
 		pool, queries, logger := newMockQueries(t)
 		h := NewEventsHandler(queries, logger)
 		h.now = func() time.Time { return fixedNow }
 
-		rows := pgxmock.NewRows([]string{"slug", "title", "description", "start_date", "end_date", "published_at", "updated_at", "minecraft_id", "username"}).
-			AddRow("raid", "End Raid", "Bring rockets", fixedNow.Add(-time.Hour), fixedNow.Add(time.Hour), fixedNow, fixedNow, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "MossByte")
-		pool.ExpectQuery("GetEventBySlug").WithArgs("raid").WillReturnRows(rows)
+		rows := pgxmock.NewRows(eventCols).
+			AddRow("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "raid", "End Raid", "Bring rockets", fixedNow.Add(-time.Hour), fixedNow.Add(time.Hour), true, fixedNow, fixedNow, fixedNow, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "MossByte")
+		pool.ExpectQuery("GetEventBySlugAnyStatus").WithArgs("raid").WillReturnRows(rows)
 
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/events/raid", nil)
 		req.SetPathValue("slug", "raid")
@@ -145,7 +146,7 @@ func TestEventBySlugHandler(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				pool, queries, logger := newMockQueries(t)
 				h := NewEventsHandler(queries, logger)
-				pool.ExpectQuery("GetEventBySlug").WithArgs("missing").WillReturnError(tc.err)
+				pool.ExpectQuery("GetEventBySlugAnyStatus").WithArgs("missing").WillReturnError(tc.err)
 
 				req := httptest.NewRequest(http.MethodGet, "/api/v1/events/missing", nil)
 				req.SetPathValue("slug", "missing")

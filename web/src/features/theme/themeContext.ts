@@ -4,6 +4,7 @@ export type Theme = 'light' | 'dark'
 
 export type ThemeContextValue = {
   theme: Theme
+  setTheme: (nextTheme: Theme) => void
   toggleTheme: () => void
 }
 

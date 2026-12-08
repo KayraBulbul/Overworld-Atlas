@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KayraBulbul/Overworld-Atlas/api/internal/auth"
 	"github.com/jackc/pgx/v5"
 	"github.com/pashagolub/pgxmock/v4"
 )
@@ -85,14 +86,15 @@ func TestStoriesPageHandler(t *testing.T) {
 
 func TestStoryBySlugHandler(t *testing.T) {
 	pubAt := time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC)
+	storyCols := []string{"story_id", "author_id", "slug", "title", "excerpt", "excerpt_is_auto", "body", "is_published", "published_at", "created_at", "updated_at", "minecraft_id", "username"}
 
 	t.Run("returns published story detail without internal IDs", func(t *testing.T) {
 		pool, queries, logger := newMockQueries(t)
 		h := NewStoryHandler(queries, logger)
 
-		rows := pgxmock.NewRows([]string{"slug", "title", "excerpt", "body", "published_at", "updated_at", "minecraft_id", "username"}).
-			AddRow("bridge", "Bridge", "Excerpt", "Full body", pubAt, pubAt, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "StoneLark")
-		pool.ExpectQuery("GetStoryBySlug").WithArgs("bridge").WillReturnRows(rows)
+		rows := pgxmock.NewRows(storyCols).
+			AddRow("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "bridge", "Bridge", "Excerpt", false, "Full body", true, pubAt, pubAt, pubAt, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "StoneLark")
+		pool.ExpectQuery("GetStoryBySlugAnyStatus").WithArgs("bridge").WillReturnRows(rows)
 
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/stories/bridge", nil)
 		req.SetPathValue("slug", "bridge")
@@ -104,6 +106,50 @@ func TestStoryBySlugHandler(t *testing.T) {
 		}
 		if strings.Contains(rec.Body.String(), "story_id") || strings.Contains(rec.Body.String(), "author_id") {
 			t.Fatalf("leaked internal ID: %s", rec.Body.String())
+		}
+		if rec.Header().Get("Cache-Control") != "private, no-cache" || !strings.Contains(rec.Header().Get("Vary"), "Cookie") {
+			t.Fatalf("expected private no-cache + Vary Cookie, got Cache-Control=%q Vary=%q", rec.Header().Get("Cache-Control"), rec.Header().Get("Vary"))
+		}
+	})
+
+	t.Run("hides draft from guests and exposes draft to owner", func(t *testing.T) {
+		pool, queries, logger := newMockQueries(t)
+		h := NewStoryHandler(queries, logger)
+
+		authorUUID, _ := auth.ParseUUID("22222222-2222-2222-2222-222222222222")
+		mcUUID, _ := auth.ParseUUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+
+		// Guest gets 404.
+		pool.ExpectQuery("GetStoryBySlugAnyStatus").WithArgs("secret-draft").WillReturnRows(
+			pgxmock.NewRows(storyCols).AddRow("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "secret-draft", "Secret", "Excerpt", true, "Draft body", false, nil, pubAt, pubAt, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "StoneLark"),
+		)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/stories/secret-draft", nil)
+		req.SetPathValue("slug", "secret-draft")
+		rec := httptest.NewRecorder()
+		h.GetStoryBySlugHandler(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("guest draft status = %d, want 404", rec.Code)
+		}
+
+		// Owner gets 200 with isPublished=false and canManage=true.
+		pool.ExpectQuery("GetStoryBySlugAnyStatus").WithArgs("secret-draft").WillReturnRows(
+			pgxmock.NewRows(storyCols).AddRow("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "secret-draft", "Secret", "Excerpt", true, "Draft body", false, nil, pubAt, pubAt, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "StoneLark"),
+		)
+		ownerReq := httptest.NewRequest(http.MethodGet, "/api/v1/stories/secret-draft", nil)
+		ownerReq.SetPathValue("slug", "secret-draft")
+		ownerReq = ownerReq.WithContext(auth.WithUser(ownerReq.Context(), &auth.SessionUser{
+			Role:              auth.RoleMember,
+			PlayerID:          authorUUID,
+			MinecraftID:       mcUUID,
+			MinecraftUsername: "StoneLark",
+		}))
+		rec = httptest.NewRecorder()
+		h.GetStoryBySlugHandler(rec, ownerReq)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"canManage":true`) {
+			t.Fatalf("owner draft status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("Cache-Control = %q, want no-store", rec.Header().Get("Cache-Control"))
 		}
 	})
 
@@ -119,7 +165,7 @@ func TestStoryBySlugHandler(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				pool, queries, logger := newMockQueries(t)
 				h := NewStoryHandler(queries, logger)
-				pool.ExpectQuery("GetStoryBySlug").WithArgs("missing").WillReturnError(tc.err)
+				pool.ExpectQuery("GetStoryBySlugAnyStatus").WithArgs("missing").WillReturnError(tc.err)
 
 				req := httptest.NewRequest(http.MethodGet, "/api/v1/stories/missing", nil)
 				req.SetPathValue("slug", "missing")

@@ -1,5 +1,6 @@
 import {
   fetchApi,
+  mutateApi,
   type PaginationMeta,
   type PlayerProfile,
 } from '../../api/client'
@@ -19,6 +20,8 @@ export type EventSummary = {
 
 export type EventDetail = EventSummary & {
   updatedAt: string | null
+  isPublished?: boolean
+  canManage?: boolean
 }
 
 export type EventsPage = PaginationMeta & {
@@ -30,6 +33,14 @@ export type FetchEventsParams = {
   status?: EventStatus
   page?: number
   pageSize?: number
+}
+
+export type EventWritePayload = {
+  title: string
+  description: string
+  startDate: string
+  endDate: string | null
+  isPublished: boolean
 }
 
 export function fetchEvents(
@@ -49,4 +60,23 @@ export function fetchEventBySlug(
   signal?: AbortSignal,
 ): Promise<EventDetail> {
   return fetchApi<EventDetail>(`/events/${encodeURIComponent(slug)}`, signal)
+}
+
+export function createEvent(payload: EventWritePayload): Promise<EventDetail> {
+  return mutateApi<EventDetail>('/events', 'POST', payload)
+}
+
+export function updateEvent(
+  slug: string,
+  payload: EventWritePayload,
+): Promise<EventDetail> {
+  return mutateApi<EventDetail>(
+    `/events/${encodeURIComponent(slug)}`,
+    'PATCH',
+    payload,
+  )
+}
+
+export function deleteEvent(slug: string): Promise<void> {
+  return mutateApi<void>(`/events/${encodeURIComponent(slug)}`, 'DELETE')
 }

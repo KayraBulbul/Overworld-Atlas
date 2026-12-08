@@ -30,15 +30,38 @@ type Player struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type Session struct {
+	SessionID  pgtype.UUID        `json:"session_id"`
+	UserID     pgtype.UUID        `json:"user_id"`
+	TokenHash  string             `json:"token_hash"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	LastSeenAt pgtype.Timestamptz `json:"last_seen_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
 type Story struct {
-	StoryID     pgtype.UUID        `json:"story_id"`
-	AuthorID    pgtype.UUID        `json:"author_id"`
-	Title       string             `json:"title"`
-	Body        string             `json:"body"`
-	Excerpt     string             `json:"excerpt"`
-	Slug        string             `json:"slug"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	IsPublished bool               `json:"is_published"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	StoryID       pgtype.UUID        `json:"story_id"`
+	AuthorID      pgtype.UUID        `json:"author_id"`
+	Title         string             `json:"title"`
+	Body          string             `json:"body"`
+	Excerpt       string             `json:"excerpt"`
+	Slug          string             `json:"slug"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	IsPublished   bool               `json:"is_published"`
+	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
+}
+
+type User struct {
+	UserID            pgtype.UUID        `json:"user_id"`
+	DiscordID         string             `json:"discord_id"`
+	DiscordUsername   string             `json:"discord_username"`
+	DiscordGlobalName pgtype.Text        `json:"discord_global_name"`
+	DiscordAvatar     pgtype.Text        `json:"discord_avatar"`
+	Role              string             `json:"role"`
+	PlayerID          pgtype.UUID        `json:"player_id"`
+	ThemePreference   pgtype.Text        `json:"theme_preference"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 }

@@ -4,6 +4,7 @@ import { formatStoryDate } from '../api/dateTime'
 import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
 import { PaginationNav } from '../components/content/PaginationNav'
+import { useAuth } from '../features/auth/authContext'
 import { prefetchStory, useStories } from '../features/stories/useStories'
 import { parsePageParam } from '../api/pageParam'
 
@@ -12,6 +13,7 @@ const storyTones = ['river', 'forest', 'ember', 'stone'] as const
 
 export function StoriesPage() {
   const queryClient = useQueryClient()
+  const { user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const page = parsePageParam(searchParams.get('page'))
   const storiesQuery = useStories({ page, pageSize: storiesPageSize })
@@ -39,6 +41,13 @@ export function StoriesPage() {
         note="Published entries are ordered newest first from the Overworld Atlas archive."
       />
       <section className="page-shell page-content" aria-label="Story archive">
+        {user?.canAuthor ? (
+          <div className="archive-action-bar">
+            <Link className="primary-button" to="/stories/new">
+              Write a story
+            </Link>
+          </div>
+        ) : null}
         {storiesQuery.isPending ? (
           <ContentState
             kind="loading"

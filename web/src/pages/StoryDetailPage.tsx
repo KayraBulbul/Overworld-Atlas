@@ -1,4 +1,4 @@
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { formatStoryDate } from '../api/dateTime'
 import { DetailShell, splitParagraphs } from '../components/content/DetailShell'
 import { PlayerHead } from '../features/server-status/PlayerHead'
@@ -26,6 +26,14 @@ export function StoryDetailPage() {
         <article className="detail-article">
           <header className="detail-header">
             <p className="eyebrow">
+              {story.isPublished === false ? (
+                <>
+                  <span className="publish-badge" data-published={false}>
+                    Draft
+                  </span>{' '}
+                  /{' '}
+                </>
+              ) : null}
               Field note /{' '}
               <time dateTime={story.publishedAt ?? undefined}>
                 {formatStoryDate(story.publishedAt)}
@@ -40,6 +48,14 @@ export function StoryDetailPage() {
                   <strong>{story.author.username}</strong>
                 </div>
               </div>
+              {story.canManage ? (
+                <Link
+                  className="secondary-button"
+                  to={`/stories/${encodeURIComponent(story.slug)}/edit`}
+                >
+                  Edit story
+                </Link>
+              ) : null}
             </div>
           </header>
 

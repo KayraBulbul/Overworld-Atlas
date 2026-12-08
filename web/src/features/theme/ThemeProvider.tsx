@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { useAuth } from '../auth/authContext'
 import { ThemeContext } from './themeContext'
 import type { Theme } from './themeContext'
 
@@ -31,7 +32,30 @@ function resolveInitialTheme(): Theme {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(resolveInitialTheme)
+  const { user, persistThemePreference } = useAuth()
+  const [theme, setThemeState] = useState<Theme>(resolveInitialTheme)
+  const lastSyncedPref = useRef<string | null>(null)
+
+  const syncedKey =
+    user && user.themePreference
+      ? `${user.userId}:${user.themePreference}`
+      : null
+
+  useEffect(() => {
+    if (!syncedKey || !user?.themePreference) {
+      return
+    }
+    if (lastSyncedPref.current === syncedKey) {
+      return
+    }
+    lastSyncedPref.current = syncedKey
+    try {
+      window.localStorage.setItem(storageKey, user.themePreference)
+    } catch {
+      // Ignore storage write errors.
+    }
+    setThemeState(user.themePreference)
+  }, [syncedKey, user])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -40,18 +64,26 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       ?.setAttribute('content', themeColors[theme])
   }, [theme])
 
+  function setTheme(nextTheme: Theme) {
+    if (user) {
+      lastSyncedPref.current = `${user.userId}:${nextTheme}`
+    }
+    try {
+      window.localStorage.setItem(storageKey, nextTheme)
+    } catch {
+      // Ignore storage write errors.
+    }
+    setThemeState(nextTheme)
+    persistThemePreference(nextTheme)
+  }
+
   return (
     <ThemeContext
       value={{
         theme,
+        setTheme,
         toggleTheme: () => {
-          const nextTheme = theme === 'light' ? 'dark' : 'light'
-          try {
-            window.localStorage.setItem(storageKey, nextTheme)
-          } catch {
-            // Ignore storage write errors.
-          }
-          setTheme(nextTheme)
+          setTheme(theme === 'light' ? 'dark' : 'light')
         },
       }}
     >

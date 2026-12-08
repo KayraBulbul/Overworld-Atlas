@@ -11,6 +11,104 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createStory = `-- name: CreateStory :one
+INSERT INTO stories (
+  story_id,
+  author_id,
+  title,
+  body,
+  excerpt,
+  excerpt_is_auto,
+  slug,
+  created_at,
+  updated_at,
+  is_published,
+  published_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING
+  story_id,
+  author_id,
+  title,
+  body,
+  excerpt,
+  excerpt_is_auto,
+  slug,
+  created_at,
+  updated_at,
+  is_published,
+  published_at
+`
+
+type CreateStoryParams struct {
+	StoryID       pgtype.UUID        `json:"story_id"`
+	AuthorID      pgtype.UUID        `json:"author_id"`
+	Title         string             `json:"title"`
+	Body          string             `json:"body"`
+	Excerpt       string             `json:"excerpt"`
+	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
+	Slug          string             `json:"slug"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	IsPublished   bool               `json:"is_published"`
+	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+}
+
+type CreateStoryRow struct {
+	StoryID       pgtype.UUID        `json:"story_id"`
+	AuthorID      pgtype.UUID        `json:"author_id"`
+	Title         string             `json:"title"`
+	Body          string             `json:"body"`
+	Excerpt       string             `json:"excerpt"`
+	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
+	Slug          string             `json:"slug"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	IsPublished   bool               `json:"is_published"`
+	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+}
+
+func (q *Queries) CreateStory(ctx context.Context, arg CreateStoryParams) (CreateStoryRow, error) {
+	row := q.db.QueryRow(ctx, createStory,
+		arg.StoryID,
+		arg.AuthorID,
+		arg.Title,
+		arg.Body,
+		arg.Excerpt,
+		arg.ExcerptIsAuto,
+		arg.Slug,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.IsPublished,
+		arg.PublishedAt,
+	)
+	var i CreateStoryRow
+	err := row.Scan(
+		&i.StoryID,
+		&i.AuthorID,
+		&i.Title,
+		&i.Body,
+		&i.Excerpt,
+		&i.ExcerptIsAuto,
+		&i.Slug,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.IsPublished,
+		&i.PublishedAt,
+	)
+	return i, err
+}
+
+const deleteStory = `-- name: DeleteStory :exec
+DELETE FROM stories
+WHERE story_id = $1
+`
+
+func (q *Queries) DeleteStory(ctx context.Context, storyID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteStory, storyID)
+	return err
+}
+
 const getPageOfStories = `-- name: GetPageOfStories :many
 SELECT
   s.slug,
@@ -120,6 +218,223 @@ func (q *Queries) GetStoryBySlug(ctx context.Context, slug string) (GetStoryBySl
 		&i.UpdatedAt,
 		&i.MinecraftID,
 		&i.Username,
+	)
+	return i, err
+}
+
+const getStoryBySlugAnyStatus = `-- name: GetStoryBySlugAnyStatus :one
+SELECT
+  s.story_id,
+  s.author_id,
+  s.slug,
+  s.title,
+  s.excerpt,
+  s.excerpt_is_auto,
+  s.body,
+  s.is_published,
+  s.published_at,
+  s.created_at,
+  s.updated_at,
+  p.minecraft_id,
+  p.username
+FROM stories AS s
+JOIN players AS p
+  ON s.author_id = p.player_id
+WHERE s.slug = $1
+`
+
+type GetStoryBySlugAnyStatusRow struct {
+	StoryID       pgtype.UUID        `json:"story_id"`
+	AuthorID      pgtype.UUID        `json:"author_id"`
+	Slug          string             `json:"slug"`
+	Title         string             `json:"title"`
+	Excerpt       string             `json:"excerpt"`
+	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
+	Body          string             `json:"body"`
+	IsPublished   bool               `json:"is_published"`
+	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	MinecraftID   pgtype.UUID        `json:"minecraft_id"`
+	Username      string             `json:"username"`
+}
+
+func (q *Queries) GetStoryBySlugAnyStatus(ctx context.Context, slug string) (GetStoryBySlugAnyStatusRow, error) {
+	row := q.db.QueryRow(ctx, getStoryBySlugAnyStatus, slug)
+	var i GetStoryBySlugAnyStatusRow
+	err := row.Scan(
+		&i.StoryID,
+		&i.AuthorID,
+		&i.Slug,
+		&i.Title,
+		&i.Excerpt,
+		&i.ExcerptIsAuto,
+		&i.Body,
+		&i.IsPublished,
+		&i.PublishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MinecraftID,
+		&i.Username,
+	)
+	return i, err
+}
+
+const listStoriesByAuthor = `-- name: ListStoriesByAuthor :many
+SELECT
+  s.story_id,
+  s.author_id,
+  s.slug,
+  s.title,
+  s.excerpt,
+  s.is_published,
+  s.published_at,
+  s.created_at,
+  s.updated_at,
+  p.minecraft_id,
+  p.username
+FROM stories AS s
+JOIN players AS p
+  ON s.author_id = p.player_id
+WHERE s.author_id = $1
+ORDER BY s.updated_at DESC, s.story_id DESC
+`
+
+type ListStoriesByAuthorRow struct {
+	StoryID     pgtype.UUID        `json:"story_id"`
+	AuthorID    pgtype.UUID        `json:"author_id"`
+	Slug        string             `json:"slug"`
+	Title       string             `json:"title"`
+	Excerpt     string             `json:"excerpt"`
+	IsPublished bool               `json:"is_published"`
+	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	MinecraftID pgtype.UUID        `json:"minecraft_id"`
+	Username    string             `json:"username"`
+}
+
+func (q *Queries) ListStoriesByAuthor(ctx context.Context, authorID pgtype.UUID) ([]ListStoriesByAuthorRow, error) {
+	rows, err := q.db.Query(ctx, listStoriesByAuthor, authorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListStoriesByAuthorRow
+	for rows.Next() {
+		var i ListStoriesByAuthorRow
+		if err := rows.Scan(
+			&i.StoryID,
+			&i.AuthorID,
+			&i.Slug,
+			&i.Title,
+			&i.Excerpt,
+			&i.IsPublished,
+			&i.PublishedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.MinecraftID,
+			&i.Username,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const storySlugExists = `-- name: StorySlugExists :one
+SELECT EXISTS (
+  SELECT 1
+  FROM stories
+  WHERE slug = $1
+)
+`
+
+func (q *Queries) StorySlugExists(ctx context.Context, slug string) (bool, error) {
+	row := q.db.QueryRow(ctx, storySlugExists, slug)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const updateStory = `-- name: UpdateStory :one
+UPDATE stories
+SET
+  title = $2,
+  body = $3,
+  excerpt = $4,
+  excerpt_is_auto = $5,
+  is_published = $6,
+  published_at = $7,
+  updated_at = $8
+WHERE story_id = $1
+RETURNING
+  story_id,
+  author_id,
+  title,
+  body,
+  excerpt,
+  excerpt_is_auto,
+  slug,
+  created_at,
+  updated_at,
+  is_published,
+  published_at
+`
+
+type UpdateStoryParams struct {
+	StoryID       pgtype.UUID        `json:"story_id"`
+	Title         string             `json:"title"`
+	Body          string             `json:"body"`
+	Excerpt       string             `json:"excerpt"`
+	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
+	IsPublished   bool               `json:"is_published"`
+	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type UpdateStoryRow struct {
+	StoryID       pgtype.UUID        `json:"story_id"`
+	AuthorID      pgtype.UUID        `json:"author_id"`
+	Title         string             `json:"title"`
+	Body          string             `json:"body"`
+	Excerpt       string             `json:"excerpt"`
+	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
+	Slug          string             `json:"slug"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	IsPublished   bool               `json:"is_published"`
+	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+}
+
+func (q *Queries) UpdateStory(ctx context.Context, arg UpdateStoryParams) (UpdateStoryRow, error) {
+	row := q.db.QueryRow(ctx, updateStory,
+		arg.StoryID,
+		arg.Title,
+		arg.Body,
+		arg.Excerpt,
+		arg.ExcerptIsAuto,
+		arg.IsPublished,
+		arg.PublishedAt,
+		arg.UpdatedAt,
+	)
+	var i UpdateStoryRow
+	err := row.Scan(
+		&i.StoryID,
+		&i.AuthorID,
+		&i.Title,
+		&i.Body,
+		&i.Excerpt,
+		&i.ExcerptIsAuto,
+		&i.Slug,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.IsPublished,
+		&i.PublishedAt,
 	)
 	return i, err
 }

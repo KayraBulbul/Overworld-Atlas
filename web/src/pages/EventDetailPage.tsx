@@ -1,4 +1,4 @@
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { formatEventFullDate, formatEventTimeRange } from '../api/dateTime'
 import { DetailShell, splitParagraphs } from '../components/content/DetailShell'
 import { useEvent } from '../features/events/useEvents'
@@ -32,6 +32,13 @@ export function EventDetailPage() {
         <article className="detail-article">
           <header className="detail-header">
             <p className="eyebrow">
+              {event.isPublished === false ? (
+                <>
+                  <span className="publish-badge" data-published={false}>
+                    Draft
+                  </span>{' '}
+                </>
+              ) : null}
               <span className="event-status-badge" data-status={event.status}>
                 {statusLabels[event.status]}
               </span>
@@ -45,6 +52,14 @@ export function EventDetailPage() {
                   <strong>{event.organiser.username}</strong>
                 </div>
               </div>
+              {event.canManage ? (
+                <Link
+                  className="secondary-button"
+                  to={`/events/${encodeURIComponent(event.slug)}/edit`}
+                >
+                  Edit event
+                </Link>
+              ) : null}
             </div>
           </header>
 

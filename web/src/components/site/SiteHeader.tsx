@@ -1,7 +1,9 @@
 import brandLogo from '../../assets/branding/overworld-atlas-logo.webp'
 import { useRef, useState } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useAccessPreview } from '../../features/access/accessContext'
+import { useAuth } from '../../features/auth/authContext'
+import { PlayerHead } from '../../features/server-status/PlayerHead'
 import { ThemeToggle } from '../../features/theme/ThemeToggle'
 
 const navigation = [
@@ -16,11 +18,19 @@ const navigation = [
 export function SiteHeader() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
+  const location = useLocation()
   const { openJoinPreview, openLoginPreview } = useAccessPreview()
+  const { user } = useAuth()
 
   function closeMenu() {
     setIsMenuOpen(false)
   }
+
+  const accountLabel =
+    user?.player?.username ??
+    user?.discordGlobalName ??
+    user?.discordUsername ??
+    'Account'
 
   return (
     <header
@@ -92,13 +102,34 @@ export function SiteHeader() {
 
         <div className="header-actions">
           <ThemeToggle />
-          <button
-            className="login-button"
-            type="button"
-            onClick={openLoginPreview}
-          >
-            Log In
-          </button>
+          {user ? (
+            <Link
+              className="login-button account-header-link"
+              to="/account"
+              onClick={closeMenu}
+            >
+              {user.player ? (
+                <PlayerHead
+                  uuid={user.player.minecraftId}
+                  className="account-header-head"
+                />
+              ) : null}
+              <span>{accountLabel}</span>
+            </Link>
+          ) : (
+            <button
+              className="login-button"
+              type="button"
+              onClick={() =>
+                openLoginPreview({
+                  nextPath:
+                    location.pathname === '/' ? '/account' : location.pathname,
+                })
+              }
+            >
+              Log In
+            </button>
+          )}
         </div>
       </div>
     </header>

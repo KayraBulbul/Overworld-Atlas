@@ -1,5 +1,6 @@
 import {
   fetchApi,
+  mutateApi,
   type PaginationMeta,
   type PlayerProfile,
 } from '../../api/client'
@@ -15,6 +16,9 @@ export type StorySummary = {
 export type StoryDetail = StorySummary & {
   body: string
   updatedAt: string | null
+  isPublished?: boolean
+  excerptIsAuto?: boolean
+  canManage?: boolean
 }
 
 export type StoriesPage = PaginationMeta & {
@@ -24,6 +28,13 @@ export type StoriesPage = PaginationMeta & {
 export type FetchStoriesParams = {
   page?: number
   pageSize?: number
+}
+
+export type StoryWritePayload = {
+  title: string
+  excerpt?: string
+  body: string
+  isPublished: boolean
 }
 
 export function fetchStories(
@@ -42,4 +53,23 @@ export function fetchStoryBySlug(
   signal?: AbortSignal,
 ): Promise<StoryDetail> {
   return fetchApi<StoryDetail>(`/stories/${encodeURIComponent(slug)}`, signal)
+}
+
+export function createStory(payload: StoryWritePayload): Promise<StoryDetail> {
+  return mutateApi<StoryDetail>('/stories', 'POST', payload)
+}
+
+export function updateStory(
+  slug: string,
+  payload: StoryWritePayload,
+): Promise<StoryDetail> {
+  return mutateApi<StoryDetail>(
+    `/stories/${encodeURIComponent(slug)}`,
+    'PATCH',
+    payload,
+  )
+}
+
+export function deleteStory(slug: string): Promise<void> {
+  return mutateApi<void>(`/stories/${encodeURIComponent(slug)}`, 'DELETE')
 }
