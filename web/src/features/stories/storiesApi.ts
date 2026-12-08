@@ -1,10 +1,5 @@
 import {
-  fetchApiJson,
-  isRecord,
-  parsePaginationMeta,
-  parsePlayerProfile,
-  readNullableIsoString,
-  readRequiredString,
+  fetchApi,
   type PaginationMeta,
   type PlayerProfile,
 } from '../../api/client'
@@ -31,65 +26,7 @@ export type FetchStoriesParams = {
   pageSize?: number
 }
 
-function parseStorySummary(value: unknown, context: string): StorySummary {
-  if (!isRecord(value)) {
-    throw new Error(`Invalid story in ${context}.`)
-  }
-
-  return {
-    slug: readRequiredString(value.slug, 'slug', context),
-    title: readRequiredString(value.title, 'title', context),
-    excerpt: readRequiredString(value.excerpt, 'excerpt', context),
-    author: parsePlayerProfile(value.author, context),
-    publishedAt: readNullableIsoString(
-      value.published_at,
-      'published_at',
-      context,
-    ),
-  }
-}
-
-export function parseStoriesPage(value: unknown): StoriesPage {
-  if (!isRecord(value)) {
-    throw new Error('Invalid stories page response.')
-  }
-
-  if (!Array.isArray(value.stories)) {
-    throw new Error('Invalid stories array in stories page response.')
-  }
-
-  const stories = value.stories.map((entry) =>
-    parseStorySummary(entry, 'stories page response'),
-  )
-  const meta = parsePaginationMeta(value, 'stories page response')
-
-  return {
-    stories,
-    ...meta,
-  }
-}
-
-export function parseStoryDetail(value: unknown): StoryDetail {
-  if (!isRecord(value)) {
-    throw new Error('Invalid story detail response.')
-  }
-
-  const summary = parseStorySummary(value, 'story detail response')
-  const body = readRequiredString(value.body, 'body', 'story detail response')
-  const updatedAt = readNullableIsoString(
-    value.updated_at,
-    'updated_at',
-    'story detail response',
-  )
-
-  return {
-    ...summary,
-    body,
-    updatedAt,
-  }
-}
-
-export async function fetchStories(
+export function fetchStories(
   { page = 1, pageSize = 12 }: FetchStoriesParams = {},
   signal?: AbortSignal,
 ): Promise<StoriesPage> {
@@ -97,18 +34,12 @@ export async function fetchStories(
     page: String(page),
     page_size: String(pageSize),
   })
-
-  const payload = await fetchApiJson(`/stories?${params.toString()}`, signal)
-  return parseStoriesPage(payload)
+  return fetchApi<StoriesPage>(`/stories?${params.toString()}`, signal)
 }
 
-export async function fetchStoryBySlug(
+export function fetchStoryBySlug(
   slug: string,
   signal?: AbortSignal,
 ): Promise<StoryDetail> {
-  const payload = await fetchApiJson(
-    `/stories/${encodeURIComponent(slug)}`,
-    signal,
-  )
-  return parseStoryDetail(payload)
+  return fetchApi<StoryDetail>(`/stories/${encodeURIComponent(slug)}`, signal)
 }

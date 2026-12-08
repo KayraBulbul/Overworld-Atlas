@@ -22,13 +22,13 @@ type StorySummary struct {
 	Title       string             `json:"title"`
 	Excerpt     string             `json:"excerpt"`
 	Author      Player             `json:"author"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	PublishedAt pgtype.Timestamptz `json:"publishedAt"`
 }
 
 type StoryDetail struct {
 	StorySummary
 	Body      string             `json:"body"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updatedAt"`
 }
 
 func NewStoryHandler(queries *database.Queries, logger *slog.Logger) *StoryHandler {

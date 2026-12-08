@@ -98,8 +98,8 @@ func TestIntegrationPlayersSearchAndPagination(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
 		t.Fatalf("decode out-of-range: %v", err)
 	}
-	if len(page["players"].([]any)) != 0 || int(page["total_items"].(float64)) != 4 {
-		t.Fatalf("out-of-range page = %v, want empty players with total_items=4", page)
+	if len(page["players"].([]any)) != 0 || int(page["totalItems"].(float64)) != 4 {
+		t.Fatalf("out-of-range page = %v, want empty players with totalItems=4", page)
 	}
 
 	// Literal % and _ are not treated as LIKE wildcards, and search is case-insensitive.

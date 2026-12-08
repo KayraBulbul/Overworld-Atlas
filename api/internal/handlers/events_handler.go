@@ -30,15 +30,15 @@ type EventSummary struct {
 	Title       string             `json:"title"`
 	Description string             `json:"description"`
 	Organiser   Player             `json:"organiser"`
-	StartDate   pgtype.Timestamptz `json:"start_date"`
-	EndDate     pgtype.Timestamptz `json:"end_date"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	StartDate   pgtype.Timestamptz `json:"startDate"`
+	EndDate     pgtype.Timestamptz `json:"endDate"`
+	PublishedAt pgtype.Timestamptz `json:"publishedAt"`
 	Status      string             `json:"status"`
 }
 
 type EventDetail struct {
 	EventSummary
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updatedAt"`
 }
 
 func NewEventsHandler(queries *database.Queries, logger *slog.Logger) *EventsHandler {

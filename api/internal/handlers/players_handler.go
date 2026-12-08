@@ -18,7 +18,7 @@ type PlayerHandler struct {
 }
 
 type Player struct {
-	MinecraftID pgtype.UUID `json:"minecraft_id"`
+	MinecraftID pgtype.UUID `json:"minecraftId"`
 	Username    string      `json:"username"`
 }
 

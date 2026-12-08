@@ -6,6 +6,7 @@ import { HomePage } from '../pages/HomePage'
 import { MapPage } from '../pages/MapPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { PlayersPage } from '../pages/PlayersPage'
+import { RouteErrorPage } from '../pages/RouteErrorPage'
 import { ScreenshotsPage } from '../pages/ScreenshotsPage'
 import { StoriesPage } from '../pages/StoriesPage'
 import { StoryDetailPage } from '../pages/StoryDetailPage'
@@ -13,6 +14,7 @@ import { StoryDetailPage } from '../pages/StoryDetailPage'
 export const router = createBrowserRouter([
   {
     element: <AppLayout />,
+    errorElement: <RouteErrorPage />,
     children: [
       { index: true, element: <HomePage /> },
       { path: 'map', element: <MapPage /> },

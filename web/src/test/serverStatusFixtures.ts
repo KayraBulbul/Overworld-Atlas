@@ -1,10 +1,11 @@
 import { vi } from 'vitest'
+import type { ServerStatus } from '../features/server-status/serverStatusApi'
 
-export const onlineStatusPayload = {
+export const onlineStatusPayload: ServerStatus = {
   state: 'online',
-  online_players: 5,
-  max_players: 20,
-  player_sample_available: true,
+  onlinePlayers: 5,
+  maxPlayers: 20,
+  playerSampleAvailable: true,
   players: [
     {
       username: 'MagicGN',
@@ -28,11 +29,11 @@ export const onlineStatusPayload = {
     },
   ],
   version: '26.2',
-  protocol_version: 776,
-  checked_at: '2026-08-01T04:07:17Z',
+  protocolVersion: 776,
+  checkedAt: '2026-08-01T04:07:17Z',
   stale: false,
   cached: false,
-} as const
+}
 
 export function mockServerStatusFetch(
   payload: unknown = onlineStatusPayload,
@@ -40,6 +41,7 @@ export function mockServerStatusFetch(
 ) {
   const fetchMock = vi.fn().mockResolvedValue({
     ok,
+    status: ok ? 200 : 500,
     json: vi.fn().mockResolvedValue(payload),
   })
 

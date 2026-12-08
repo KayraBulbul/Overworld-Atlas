@@ -1,64 +1,48 @@
-import { describe, expect, it } from 'vitest'
-import { parseStoriesPage, parseStoryDetail } from './storiesApi'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../api/client'
+import { fetchStories, fetchStoryBySlug } from './storiesApi'
 
-describe('storiesApi parsers', () => {
-  it('parses a stories page response', () => {
-    const page = parseStoriesPage({
-      stories: [
-        {
-          slug: 'bridge-beneath-the-fog',
-          title: 'The Bridge Beneath the Fog',
-          excerpt: 'Three rebuilds and two missing shulker boxes.',
-          author: {
-            minecraft_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-            username: 'StoneLark',
-          },
-          published_at: '2026-07-24T12:00:00Z',
-        },
-      ],
-      page: 1,
-      page_size: 12,
-      total_items: 1,
-      total_pages: 1,
-      has_previous: false,
-      has_next: false,
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('storiesApi', () => {
+  it('fetches paginated stories and encoded story detail', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({}),
     })
+    vi.stubGlobal('fetch', fetchMock)
 
-    expect(page.stories).toHaveLength(1)
-    expect(page.stories[0].author.username).toBe('StoneLark')
+    await fetchStories({ page: 2, pageSize: 3 })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/stories?page=2&page_size=3',
+      expect.objectContaining({ headers: { Accept: 'application/json' } }),
+    )
+
+    await fetchStoryBySlug('north road')
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/stories/north%20road',
+      expect.objectContaining({ headers: { Accept: 'application/json' } }),
+    )
   })
 
-  it('parses a story detail response', () => {
-    const detail = parseStoryDetail({
-      slug: 'bridge-beneath-the-fog',
-      title: 'The Bridge Beneath the Fog',
-      excerpt: 'Excerpt',
-      body: 'First paragraph.\n\nSecond paragraph.',
-      author: {
-        minecraft_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-        username: 'StoneLark',
-      },
-      published_at: '2026-07-24T12:00:00Z',
-      updated_at: '2026-07-24T12:00:00Z',
-    })
-
-    expect(detail.body).toContain('Second paragraph.')
-  })
-
-  it('rejects invalid published_at timestamps', () => {
-    expect(() =>
-      parseStoryDetail({
-        slug: 'bad',
-        title: 'Bad',
-        excerpt: 'Bad',
-        body: 'Body',
-        author: {
-          minecraft_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-          username: 'StoneLark',
-        },
-        published_at: 'not-a-date',
-        updated_at: null,
+  it('extracts structured API errors on 404', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 404,
+        json: () =>
+          Promise.resolve({
+            error: { code: 'story_not_found', message: 'story not found' },
+          }),
       }),
-    ).toThrow()
+    )
+
+    await expect(fetchStoryBySlug('missing')).rejects.toMatchObject({
+      status: 404,
+      code: 'story_not_found',
+    } satisfies Partial<ApiError>)
   })
 })

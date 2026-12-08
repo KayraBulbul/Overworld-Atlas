@@ -23,11 +23,11 @@ type paginationParams struct {
 
 type paginationMeta struct {
 	PageNum    uint32 `json:"page"`
-	PageSize   uint32 `json:"page_size"`
-	TotalItems uint32 `json:"total_items"`
-	TotalPages uint32 `json:"total_pages"`
-	Previous   bool   `json:"has_previous"`
-	Next       bool   `json:"has_next"`
+	PageSize   uint32 `json:"pageSize"`
+	TotalItems uint32 `json:"totalItems"`
+	TotalPages uint32 `json:"totalPages"`
+	Previous   bool   `json:"hasPrevious"`
+	Next       bool   `json:"hasNext"`
 }
 
 func serverError(w http.ResponseWriter, logger *slog.Logger, clientMsg string, err error) {
