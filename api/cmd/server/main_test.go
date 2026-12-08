@@ -29,7 +29,15 @@ func newTestRouter(
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cache := minecraft.NewCache(time.Minute, query)
-	return newRouter(logger, corsOptions(testAllowedOrigin), cache, "localhost:25565", dbQueries, func(context.Context) error { return nil })
+	return newRouter(routerDeps{
+		logger:        logger,
+		allowedOrigin: testAllowedOrigin,
+		webBaseURL:    testAllowedOrigin,
+		cache:         cache,
+		address:       "localhost:25565",
+		dbQueries:     dbQueries,
+		ping:          func(context.Context) error { return nil },
+	})
 }
 
 func TestHealthRouteAndCORS(t *testing.T) {
@@ -61,7 +69,7 @@ func TestHealthRouteAndCORS(t *testing.T) {
 		}
 	})
 
-	t.Run("allows configured origin", func(t *testing.T) {
+	t.Run("allows configured origin with credentials", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
 		req.Header.Set("Origin", testAllowedOrigin)
 		rec := httptest.NewRecorder()
@@ -70,20 +78,23 @@ func TestHealthRouteAndCORS(t *testing.T) {
 		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != testAllowedOrigin {
 			t.Fatalf("Access-Control-Allow-Origin = %q, want %q", got, testAllowedOrigin)
 		}
+		if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != "true" {
+			t.Fatalf("Access-Control-Allow-Credentials = %q, want true", got)
+		}
 	})
 
-	t.Run("allows preflight request", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodOptions, "/api/v1/health", nil)
+	t.Run("allows preflight request for mutations", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodOptions, "/api/v1/stories", nil)
 		req.Header.Set("Origin", testAllowedOrigin)
-		req.Header.Set("Access-Control-Request-Method", http.MethodGet)
+		req.Header.Set("Access-Control-Request-Method", http.MethodPost)
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 		}
-		if !strings.Contains(rec.Header().Get("Access-Control-Allow-Methods"), http.MethodGet) {
-			t.Fatalf("Access-Control-Allow-Methods = %q, want GET", rec.Header().Get("Access-Control-Allow-Methods"))
+		if !strings.Contains(rec.Header().Get("Access-Control-Allow-Methods"), http.MethodPost) {
+			t.Fatalf("Access-Control-Allow-Methods = %q, want POST", rec.Header().Get("Access-Control-Allow-Methods"))
 		}
 	})
 
@@ -95,6 +106,31 @@ func TestHealthRouteAndCORS(t *testing.T) {
 
 		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
 			t.Fatalf("Access-Control-Allow-Origin = %q, want empty", got)
+		}
+	})
+
+	t.Run("blocks cross-origin mutation and unauthenticated protected routes", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/stories", strings.NewReader(`{}`))
+		req.Header.Set("Origin", "https://bios.wemissher.com")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("mismatched origin status = %d, want 403", rec.Code)
+		}
+
+		req = httptest.NewRequest(http.MethodPost, "/api/v1/stories", strings.NewReader(`{}`))
+		req.Header.Set("Origin", testAllowedOrigin)
+		rec = httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated POST status = %d, want 401", rec.Code)
+		}
+
+		req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+		rec = httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"user":null}` {
+			t.Fatalf("auth/me guest status=%d body=%s", rec.Code, rec.Body.String())
 		}
 	})
 }
@@ -146,8 +182,8 @@ func TestPublicRoutesWirePathParamsAndCORS(t *testing.T) {
 		arg      string
 	}{
 		{"player by username", "/api/v1/players/MagicGN", "GetPlayerByUsername", "MagicGN"},
-		{"story by slug", "/api/v1/stories/missing-story", "GetStoryBySlug", "missing-story"},
-		{"event by slug", "/api/v1/events/missing-event", "GetEventBySlug", "missing-event"},
+		{"story by slug", "/api/v1/stories/missing-story", "GetStoryBySlugAnyStatus", "missing-story"},
+		{"event by slug", "/api/v1/events/missing-event", "GetEventBySlugAnyStatus", "missing-event"},
 	}
 
 	for _, tc := range routes {

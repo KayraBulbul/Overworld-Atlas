@@ -3,6 +3,7 @@ import { formatEventShortDate, formatEventTimeRange } from '../api/dateTime'
 import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
 import { PaginationNav } from '../components/content/PaginationNav'
+import { useAuth } from '../features/auth/authContext'
 import type {
   EventStatus,
   EventsPage as EventsPageData,
@@ -13,6 +14,7 @@ import { parsePageParam } from '../api/pageParam'
 const eventsPageSize = 12
 
 export function EventsPage() {
+  const { user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const upcomingPage = parsePageParam(searchParams.get('upcoming_page'))
   const pastPage = parsePageParam(searchParams.get('past_page'))
@@ -55,6 +57,13 @@ export function EventsPage() {
         note="All event times are displayed in Australia/Melbourne time (AEST/AEDT)."
       />
       <div className="page-shell page-content events-archive">
+        {user?.canAuthor ? (
+          <div className="archive-action-bar">
+            <Link className="primary-button" to="/events/new">
+              Schedule an event
+            </Link>
+          </div>
+        ) : null}
         {hasOngoing && ongoingQuery.data ? (
           <EventSection
             id="ongoing-events"

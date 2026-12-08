@@ -1,12 +1,19 @@
 import {
   keepPreviousData,
+  useMutation,
   useQuery,
+  useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query'
+import { accountStoriesQueryKey } from '../auth/useAuth'
 import {
+  createStory,
+  deleteStory,
   fetchStories,
   fetchStoryBySlug,
+  updateStory,
   type FetchStoriesParams,
+  type StoryWritePayload,
 } from './storiesApi'
 
 export function storiesQueryKey(params: FetchStoriesParams) {
@@ -48,5 +55,44 @@ export function useStory(slug: string) {
     queryKey: storyDetailQueryKey(slug),
     queryFn: ({ signal }) => fetchStoryBySlug(slug, signal),
     enabled: slug.length > 0,
+  })
+}
+
+export function useCreateStory() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (payload: StoryWritePayload) => createStory(payload),
+    onSuccess: (created) => {
+      queryClient.setQueryData(storyDetailQueryKey(created.slug), created)
+      void queryClient.invalidateQueries({ queryKey: ['stories', 'list'] })
+      void queryClient.invalidateQueries({ queryKey: accountStoriesQueryKey })
+    },
+  })
+}
+
+export function useUpdateStory(slug: string) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (payload: StoryWritePayload) => updateStory(slug, payload),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(storyDetailQueryKey(updated.slug), updated)
+      void queryClient.invalidateQueries({ queryKey: ['stories', 'list'] })
+      void queryClient.invalidateQueries({ queryKey: accountStoriesQueryKey })
+    },
+  })
+}
+
+export function useDeleteStory() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (slug: string) => deleteStory(slug),
+    onSuccess: (_, slug) => {
+      queryClient.removeQueries({ queryKey: storyDetailQueryKey(slug) })
+      void queryClient.invalidateQueries({ queryKey: ['stories', 'list'] })
+      void queryClient.invalidateQueries({ queryKey: accountStoriesQueryKey })
+    },
   })
 }

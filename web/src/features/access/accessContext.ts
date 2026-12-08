@@ -2,7 +2,10 @@ import { createContext, use } from 'react'
 
 export type AccessPreviewContextValue = {
   openJoinPreview: () => void
-  openLoginPreview: () => void
+  openLoginPreview: (options?: {
+    authError?: string
+    nextPath?: string
+  }) => void
 }
 
 export const AccessPreviewContext =

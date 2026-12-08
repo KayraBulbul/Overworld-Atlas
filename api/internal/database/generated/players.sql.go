@@ -24,6 +24,92 @@ func (q *Queries) CountPlayers(ctx context.Context, search string) (int64, error
 	return count, err
 }
 
+const createPlayer = `-- name: CreatePlayer :one
+INSERT INTO players (
+  player_id,
+  minecraft_id,
+  username,
+  created_at,
+  updated_at
+)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING
+  player_id,
+  minecraft_id,
+  username
+`
+
+type CreatePlayerParams struct {
+	PlayerID    pgtype.UUID        `json:"player_id"`
+	MinecraftID pgtype.UUID        `json:"minecraft_id"`
+	Username    string             `json:"username"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CreatePlayerRow struct {
+	PlayerID    pgtype.UUID `json:"player_id"`
+	MinecraftID pgtype.UUID `json:"minecraft_id"`
+	Username    string      `json:"username"`
+}
+
+func (q *Queries) CreatePlayer(ctx context.Context, arg CreatePlayerParams) (CreatePlayerRow, error) {
+	row := q.db.QueryRow(ctx, createPlayer,
+		arg.PlayerID,
+		arg.MinecraftID,
+		arg.Username,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	var i CreatePlayerRow
+	err := row.Scan(&i.PlayerID, &i.MinecraftID, &i.Username)
+	return i, err
+}
+
+const getPlayerByID = `-- name: GetPlayerByID :one
+SELECT
+  player_id,
+  minecraft_id,
+  username
+FROM players
+WHERE player_id = $1
+`
+
+type GetPlayerByIDRow struct {
+	PlayerID    pgtype.UUID `json:"player_id"`
+	MinecraftID pgtype.UUID `json:"minecraft_id"`
+	Username    string      `json:"username"`
+}
+
+func (q *Queries) GetPlayerByID(ctx context.Context, playerID pgtype.UUID) (GetPlayerByIDRow, error) {
+	row := q.db.QueryRow(ctx, getPlayerByID, playerID)
+	var i GetPlayerByIDRow
+	err := row.Scan(&i.PlayerID, &i.MinecraftID, &i.Username)
+	return i, err
+}
+
+const getPlayerByMinecraftID = `-- name: GetPlayerByMinecraftID :one
+SELECT
+  player_id,
+  minecraft_id,
+  username
+FROM players
+WHERE minecraft_id = $1
+`
+
+type GetPlayerByMinecraftIDRow struct {
+	PlayerID    pgtype.UUID `json:"player_id"`
+	MinecraftID pgtype.UUID `json:"minecraft_id"`
+	Username    string      `json:"username"`
+}
+
+func (q *Queries) GetPlayerByMinecraftID(ctx context.Context, minecraftID pgtype.UUID) (GetPlayerByMinecraftIDRow, error) {
+	row := q.db.QueryRow(ctx, getPlayerByMinecraftID, minecraftID)
+	var i GetPlayerByMinecraftIDRow
+	err := row.Scan(&i.PlayerID, &i.MinecraftID, &i.Username)
+	return i, err
+}
+
 const getPlayerByUsername = `-- name: GetPlayerByUsername :one
 SELECT
   minecraft_id,
@@ -42,6 +128,72 @@ func (q *Queries) GetPlayerByUsername(ctx context.Context, username string) (Get
 	var i GetPlayerByUsernameRow
 	err := row.Scan(&i.MinecraftID, &i.Username)
 	return i, err
+}
+
+const getPlayerRecordByUsername = `-- name: GetPlayerRecordByUsername :one
+SELECT
+  player_id,
+  minecraft_id,
+  username
+FROM players
+WHERE username = $1
+`
+
+type GetPlayerRecordByUsernameRow struct {
+	PlayerID    pgtype.UUID `json:"player_id"`
+	MinecraftID pgtype.UUID `json:"minecraft_id"`
+	Username    string      `json:"username"`
+}
+
+func (q *Queries) GetPlayerRecordByUsername(ctx context.Context, username string) (GetPlayerRecordByUsernameRow, error) {
+	row := q.db.QueryRow(ctx, getPlayerRecordByUsername, username)
+	var i GetPlayerRecordByUsernameRow
+	err := row.Scan(&i.PlayerID, &i.MinecraftID, &i.Username)
+	return i, err
+}
+
+const listAllPlayersForLinking = `-- name: ListAllPlayersForLinking :many
+SELECT
+  p.player_id,
+  p.minecraft_id,
+  p.username,
+  u.user_id AS linked_user_id
+FROM players AS p
+LEFT JOIN users AS u
+  ON u.player_id = p.player_id
+ORDER BY p.username ASC
+`
+
+type ListAllPlayersForLinkingRow struct {
+	PlayerID     pgtype.UUID `json:"player_id"`
+	MinecraftID  pgtype.UUID `json:"minecraft_id"`
+	Username     string      `json:"username"`
+	LinkedUserID pgtype.UUID `json:"linked_user_id"`
+}
+
+func (q *Queries) ListAllPlayersForLinking(ctx context.Context) ([]ListAllPlayersForLinkingRow, error) {
+	rows, err := q.db.Query(ctx, listAllPlayersForLinking)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllPlayersForLinkingRow
+	for rows.Next() {
+		var i ListAllPlayersForLinkingRow
+		if err := rows.Scan(
+			&i.PlayerID,
+			&i.MinecraftID,
+			&i.Username,
+			&i.LinkedUserID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPlayersPage = `-- name: ListPlayersPage :many

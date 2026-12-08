@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KayraBulbul/Overworld-Atlas/api/internal/auth"
 	database "github.com/KayraBulbul/Overworld-Atlas/api/internal/database/generated"
+	"github.com/KayraBulbul/Overworld-Atlas/api/internal/mojang"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -42,7 +44,7 @@ func openIntegrationTx(t *testing.T) (*database.Queries, func(sql string, args .
 		_ = tx.Rollback(context.Background())
 	})
 
-	if _, err := tx.Exec(ctx, "TRUNCATE stories, events, players"); err != nil {
+	if _, err := tx.Exec(ctx, "TRUNCATE sessions, users, stories, events, players"); err != nil {
 		t.Fatalf("truncate tables: %v", err)
 	}
 
@@ -272,5 +274,172 @@ func TestIntegrationEventsTimeBoundariesAndSorting(t *testing.T) {
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/events/draft-event", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("draft event status = %d, want 404", rec.Code)
+	}
+}
+
+func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
+	queries, exec := openIntegrationTx(t)
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+
+	adminPlayerID := "00000000-0000-0000-0000-000000000101"
+	exec(`INSERT INTO players (player_id, minecraft_id, username, created_at, updated_at) VALUES ($1, $2, 'Spizl', $3, $3)`,
+		adminPlayerID, "10000000-0000-0000-0000-000000000101", now)
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	sessions := auth.NewSessionManager(queries, logger, 30*24*time.Hour, true)
+	discordStub := &stubDiscordOAuth{
+		enabled: true,
+		user:    auth.DiscordUser{ID: "111111111111111111", Username: "spizl_dc"},
+	}
+	friendMCID, _ := auth.ParseUUID("10000000-0000-0000-0000-000000000102")
+	mojangStub := stubMojang{profile: mojang.Profile{ID: friendMCID, Name: "MossByte"}}
+
+	authH := NewAuthHandler(queries, sessions, discordStub, "https://wemissher.com", map[string]struct{}{"111111111111111111": {}}, logger)
+	accountH := NewAccountHandler(queries, logger)
+	adminH := NewAdminHandler(queries, mojangStub, logger)
+	storyH := NewStoryHandler(queries, logger)
+	eventH := NewEventsHandler(queries, logger)
+	storyH.now = func() time.Time { return now }
+	eventH.now = func() time.Time { return now }
+
+	r := chi.NewRouter()
+	r.Use(auth.RequireOrigin("https://wemissher.com"))
+	r.Get("/auth/discord/login", authH.DiscordLoginHandler)
+	r.Get("/auth/discord/callback", authH.DiscordCallbackHandler)
+	r.Post("/auth/logout", authH.LogoutHandler)
+	r.With(sessions.OptionalAuth).Get("/auth/me", authH.GetMeHandler)
+	r.With(sessions.OptionalAuth, auth.RequireAuth).Patch("/account/preferences", accountH.UpdatePreferencesHandler)
+	r.With(sessions.OptionalAuth, auth.RequireAuth).Get("/account/stories", accountH.ListMyStoriesHandler)
+	r.With(sessions.OptionalAuth, auth.RequireRole(auth.RoleAdmin)).Post("/admin/members", adminH.UpsertMemberHandler)
+	r.With(sessions.OptionalAuth).Get("/stories/{slug}", storyH.GetStoryBySlugHandler)
+	r.With(sessions.OptionalAuth, auth.RequireRole(auth.RoleMember, auth.RoleAdmin)).Post("/stories", storyH.CreateStoryHandler)
+	r.With(sessions.OptionalAuth, auth.RequireRole(auth.RoleMember, auth.RoleAdmin)).Patch("/stories/{slug}", storyH.UpdateStoryHandler)
+	r.With(sessions.OptionalAuth, auth.RequireRole(auth.RoleMember, auth.RoleAdmin)).Delete("/stories/{slug}", storyH.DeleteStoryHandler)
+	r.With(sessions.OptionalAuth).Get("/events/{slug}", eventH.GetEventBySlugHandler)
+	r.With(sessions.OptionalAuth, auth.RequireRole(auth.RoleMember, auth.RoleAdmin)).Post("/events", eventH.CreateEventHandler)
+
+	loginViaOAuth := func(discordID, username string) *http.Cookie {
+		t.Helper()
+		discordStub.user = auth.DiscordUser{ID: discordID, Username: username}
+		rec1 := httptest.NewRecorder()
+		r.ServeHTTP(rec1, httptest.NewRequest(http.MethodGet, "/auth/discord/login", nil))
+		oauthCookie := rec1.Result().Cookies()[0]
+		state := strings.Split(strings.Split(rec1.Header().Get("Location"), "state=")[1], "&")[0]
+
+		cbReq := httptest.NewRequest(http.MethodGet, "/auth/discord/callback?code=ok&state="+state, nil)
+		cbReq.AddCookie(oauthCookie)
+		rec2 := httptest.NewRecorder()
+		r.ServeHTTP(rec2, cbReq)
+		for _, c := range rec2.Result().Cookies() {
+			if c.Name == sessions.SessionCookieName() && c.MaxAge > 0 {
+				return c
+			}
+		}
+		t.Fatalf("expected session cookie for %s, got location=%s", discordID, rec2.Header().Get("Location"))
+		return nil
+	}
+
+	// 1. Bootstrap admin logs in and links self + provisions a friend via Mojang lookup.
+	adminCookie := loginViaOAuth("111111111111111111", "spizl_dc")
+
+	req := httptest.NewRequest(http.MethodPost, "/admin/members", strings.NewReader(`{"discordId":"111111111111111111","role":"admin","playerId":"`+adminPlayerID+`"}`))
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(adminCookie)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("link admin player status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/admin/members", strings.NewReader(`{"discordId":"222222222222222222","role":"member","minecraftUsername":"MossByte"}`))
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(adminCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("provision member status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Friend logs in, saves theme preference, creates a draft story & publishes an event.
+	memberCookie := loginViaOAuth("222222222222222222", "moss_dc")
+
+	req = httptest.NewRequest(http.MethodPatch, "/account/preferences", strings.NewReader(`{"themePreference":"dark"}`))
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(memberCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"themePreference":"dark"`) {
+		t.Fatalf("update prefs status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/stories", strings.NewReader(`{"title":"New","body":"Exploring the western ice tunnels with torches.","isPublished":false}`))
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(memberCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"slug":"new-entry"`) {
+		t.Fatalf("create draft story status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Guest cannot see draft story; member & admin can.
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/stories/new-entry", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("guest draft status=%d, want 404", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/stories/new-entry", nil)
+	req.AddCookie(memberCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"isPublished":false`) {
+		t.Fatalf("member draft view status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Member publishes story, then admin can moderate (edit + delete) it.
+	req = httptest.NewRequest(http.MethodPatch, "/stories/new-entry", strings.NewReader(`{"title":"Ice Tunnels","body":"Exploring the western ice tunnels with torches.","isPublished":true}`))
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(memberCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"slug":"new-entry"`) || !strings.Contains(rec.Body.String(), `"isPublished":true`) {
+		t.Fatalf("publish story status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodDelete, "/stories/new-entry", nil)
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(adminCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("admin delete status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Member creates published event.
+	req = httptest.NewRequest(http.MethodPost, "/events", strings.NewReader(`{"title":"Beacon Night","description":"Bring obsidian and shulkers to spawn.","startDate":"2026-12-20T09:00:00Z","endDate":"2026-12-20T11:00:00Z","isPublished":true}`))
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(memberCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"slug":"beacon-night"`) {
+		t.Fatalf("create event status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Logout revokes session immediately.
+	req = httptest.NewRequest(http.MethodPost, "/auth/logout", nil)
+	req.Header.Set("Origin", "https://wemissher.com")
+	req.AddCookie(memberCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("logout status=%d", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+	req.AddCookie(memberCookie)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"user":null}` {
+		t.Fatalf("post-logout /auth/me status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

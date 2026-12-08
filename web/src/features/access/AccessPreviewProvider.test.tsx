@@ -12,8 +12,14 @@ function PreviewControls() {
       <button type="button" onClick={openJoinPreview}>
         Open application
       </button>
-      <button type="button" onClick={openLoginPreview}>
+      <button type="button" onClick={() => openLoginPreview()}>
         Open login
+      </button>
+      <button
+        type="button"
+        onClick={() => openLoginPreview({ authError: 'no_account' })}
+      >
+        Open no-account error
       </button>
     </>
   )
@@ -87,7 +93,34 @@ describe('AccessPreviewProvider', () => {
       screen.getByRole('dialog', { name: 'Log in as a returning member' }),
     ).toBeInTheDocument()
     expect(
+      screen.getByRole('link', { name: 'Log In with Discord' }),
+    ).toHaveAttribute('href', '/api/v1/auth/discord/login?next=%2Faccount')
+    expect(
       screen.queryByLabelText('Minecraft Java username'),
     ).not.toBeInTheDocument()
+  })
+
+  it('shows a clear notice and join shortcut when Discord login finds no account', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <AccessPreviewProvider>
+        <PreviewControls />
+      </AccessPreviewProvider>,
+    )
+
+    await user.click(
+      screen.getByRole('button', { name: 'Open no-account error' }),
+    )
+
+    expect(
+      screen.getByText('No community account found for that Discord user'),
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: 'Open Join / Request Access' }),
+    )
+    expect(
+      screen.getByRole('dialog', { name: 'Request passage' }),
+    ).toBeInTheDocument()
   })
 })

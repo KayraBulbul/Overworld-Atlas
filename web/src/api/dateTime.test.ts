@@ -4,6 +4,8 @@ import {
   formatEventShortDate,
   formatEventTimeRange,
   formatStoryDate,
+  melbourneInputToUtcIso,
+  utcIsoToMelbourneInput,
 } from './dateTime'
 
 describe('Melbourne dateTime formatting', () => {
@@ -32,5 +34,26 @@ describe('Melbourne dateTime formatting', () => {
   it('formats story publication dates and handles missing publication date', () => {
     expect(formatStoryDate('2026-07-24T02:00:00Z')).toBe('24 July 2026')
     expect(formatStoryDate(null)).toBe('Date pending')
+  })
+
+  it('converts Melbourne datetime-local strings to and from UTC across AEST and AEDT', () => {
+    // Winter: AEST (+10:00)
+    expect(melbourneInputToUtcIso('2026-08-08T19:00')).toBe(
+      '2026-08-08T09:00:00.000Z',
+    )
+    expect(utcIsoToMelbourneInput('2026-08-08T09:00:00.000Z')).toBe(
+      '2026-08-08T19:00',
+    )
+
+    // Summer: AEDT (+11:00)
+    expect(melbourneInputToUtcIso('2026-01-15T19:00')).toBe(
+      '2026-01-15T08:00:00.000Z',
+    )
+    expect(utcIsoToMelbourneInput('2026-01-15T08:00:00.000Z')).toBe(
+      '2026-01-15T19:00',
+    )
+
+    expect(melbourneInputToUtcIso('invalid')).toBeNull()
+    expect(utcIsoToMelbourneInput(null)).toBe('')
   })
 })

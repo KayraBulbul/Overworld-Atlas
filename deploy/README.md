@@ -55,10 +55,14 @@ Because this repository is **private**, authenticate both Git (for `deploy/Caddy
 3. **Configure env and start the stack** (generate a URL-safe Postgres password with `openssl rand -hex 32`):
    ```bash
    cp deploy/.env.prod.example deploy/.env.prod
-   # Edit deploy/.env.prod with SITE_DOMAIN, POSTGRES_PASSWORD, and CLOUDFLARE_TUNNEL_TOKEN
+   # Edit deploy/.env.prod with SITE_DOMAIN, POSTGRES_PASSWORD, CLOUDFLARE_TUNNEL_TOKEN,
+   # and Phase 5 Discord OAuth variables (DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET,
+   # DISCORD_REDIRECT_URI=https://api.<SITE_DOMAIN>/api/v1/auth/discord/callback, ADMIN_DISCORD_IDS)
    docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod pull
    docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod up -d
    ```
+
+   In the Discord Developer Portal → OAuth2 → Redirects, register `https://api.<SITE_DOMAIN>/api/v1/auth/discord/callback` (and `http://localhost:5173/api/v1/auth/discord/callback` for local development). Session cookies use `__Host-oa_session` (host-only on `api.<SITE_DOMAIN>`, `HttpOnly`, `Secure`, `SameSite=Lax`), ensuring other subdomains such as `bios.<SITE_DOMAIN>` never receive Overworld Atlas session cookies.
 
 On startup, the API container verifies PostgreSQL connectivity and automatically applies embedded Goose migrations (under a PostgreSQL session lock) before serving traffic. Docker monitors container readiness via `/server -healthcheck` (`GET /api/v1/ready` over loopback).
 
