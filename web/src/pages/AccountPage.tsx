@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { apiBaseUrl, ApiError } from '../api/client'
+import { ApiError } from '../api/client'
 import {
   formatEventShortDate,
   formatEventTimeRange,
@@ -55,15 +55,6 @@ export function AccountPage() {
   const storiesQuery = useAccountStories(Boolean(user))
   const eventsQuery = useAccountEvents(Boolean(user))
 
-  let sessionHostNote =
-    'Your session is stored in an HTTP-only host-only cookie on the API host.'
-  try {
-    const parsed = new URL(apiBaseUrl())
-    sessionHostNote = `Your session is stored in an HTTP-only host-only cookie on ${parsed.host}.`
-  } catch {
-    // Relative /api/v1 in local development keeps the generic host-only note.
-  }
-
   async function handleLogout() {
     setActionError(null)
     try {
@@ -102,11 +93,8 @@ export function AccountPage() {
   return (
     <>
       <PageMasthead
-        index="06"
-        eyebrow="Member ledger"
         title="Account & publishing"
         description="Manage your Discord identity, theme preference, field notes, and scheduled events."
-        note={sessionHostNote}
       />
 
       <section className="page-shell page-content" aria-label="Account hub">
@@ -166,17 +154,17 @@ export function AccountPage() {
                         .toUpperCase()}
                     </span>
                   )}
-                  <div>
+                  <div className="account-identity-details">
                     <p className="eyebrow">Discord account</p>
                     <h2 id="account-identity-heading">
                       {user.discordGlobalName ?? user.discordUsername}
                     </h2>
-                    <p className="account-subtext">
-                      @{user.discordUsername}{' '}
+                    <div className="account-identity-meta">
+                      <p className="account-subtext">@{user.discordUsername}</p>
                       <span className="role-badge" data-role={user.role}>
                         {roleLabels[user.role]}
                       </span>
-                    </p>
+                    </div>
                   </div>
                 </div>
 

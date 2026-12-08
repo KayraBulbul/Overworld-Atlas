@@ -76,7 +76,7 @@ describe('PlayersPage directory', () => {
     expect(screen.getByText('MagicGN')).toBeInTheDocument()
     expect(screen.getByText('StoneLark')).toBeInTheDocument()
     expect(screen.getByText('Online now')).toBeInTheDocument()
-    expect(screen.getByText('Directory member')).toBeInTheDocument()
+    expect(screen.queryByText('Directory member')).not.toBeInTheDocument()
     expect(screen.queryByText(/^Offline$/i)).not.toBeInTheDocument()
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()

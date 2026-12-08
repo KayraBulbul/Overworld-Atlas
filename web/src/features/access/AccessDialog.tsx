@@ -6,7 +6,7 @@ type AccessDialogProps = {
   className: string
   closeLabel: string
   titleId: string
-  descriptionId: string
+  descriptionId?: string
   children: ReactNode
 }
 

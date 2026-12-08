@@ -16,29 +16,17 @@ export function MapPage({
   return (
     <>
       <PageMasthead
-        index="02"
-        eyebrow="World survey"
         title="The full atlas"
-        description="Explore the Overworld Atlas world in full view, with builds, routes, and terrain mapped directly from the server."
-        note={
-          liveMapUrl
-            ? 'Live HTTPS BlueMap embed served through the Overworld Atlas map proxy.'
-            : 'Live HTTPS BlueMap is not configured in this environment, so a static atlas preview is shown.'
-        }
+        description="Explore GoonSquadSMP."
       />
       <section
         className="map-page page-shell"
         aria-labelledby="map-preview-title"
       >
         <div className="map-page-toolbar">
-          <div>
-            <p className="eyebrow">
-              {liveMapUrl ? 'Live world survey' : 'Static survey'}
-            </p>
-            <h2 id="map-preview-title">
-              {liveMapUrl ? 'Interactive world map' : 'Known landmarks'}
-            </h2>
-          </div>
+          <h2 id="map-preview-title">
+            {liveMapUrl ? 'Interactive world map' : 'Known landmarks'}
+          </h2>
           {liveMapUrl ? (
             <a
               className="section-link"

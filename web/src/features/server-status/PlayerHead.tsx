@@ -23,8 +23,8 @@ export function PlayerHead({
         className="player-head-image"
         src={usingFallback ? playerHeadFallbackUrl : buildPlayerHeadUrl(uuid)}
         alt=""
-        width={size === 'large' ? 72 : 42}
-        height={size === 'large' ? 72 : 42}
+        width={size === 'large' ? 72 : 40}
+        height={size === 'large' ? 72 : 40}
         loading="lazy"
         onError={() => {
           if (!usingFallback) {

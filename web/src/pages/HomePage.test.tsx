@@ -119,16 +119,16 @@ describe('HomePage', () => {
 
     expect(
       screen.getByRole('heading', {
-        name: 'A world shaped by the people who play it.',
+        name: 'A world shaped by gooners.',
       }),
     ).toBeInTheDocument()
     expect(
       screen
-        .getByRole('heading', { name: 'Overworld Atlas Mountain' })
+        .getByRole('heading', { name: 'Goon Mountain' })
         .closest('.home-hero'),
     ).toBeInTheDocument()
     const heroImage = screen.getByRole('img', {
-      name: /a path through overworld atlas mountain/i,
+      name: /a path through goon mountain/i,
     })
     expect(heroImage).toHaveAttribute('src', siteContent.settlement.imageSrc)
     expect(heroImage).toHaveAttribute(

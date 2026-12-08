@@ -81,11 +81,8 @@ export function PlayersPage() {
   return (
     <>
       <PageMasthead
-        index="01"
-        eyebrow="Player directory"
         title="People of the atlas"
-        description="Registered community members recorded in the Overworld Atlas directory."
-        note="Live online indicators appear only for players positively identified in the server's current status sample; absence from that sample does not mean someone is offline."
+        description="A list of all registered members on GoonSquadSMP."
       />
       <section
         className="page-shell page-content"
@@ -218,17 +215,10 @@ export function PlayersPage() {
                     <PlayerHead uuid={player.minecraftId} size="large" />
                     <div className="player-identity">
                       <h2>{player.username}</h2>
-                      <p>
-                        {isConfirmedOnline
-                          ? 'Confirmed in the live server sample'
-                          : 'Overworld Atlas community profile'}
-                      </p>
                     </div>
                     {isConfirmedOnline ? (
                       <p className="player-presence">Online now</p>
-                    ) : (
-                      <p className="player-directory-role">Directory member</p>
-                    )}
+                    ) : null}
                   </article>
                 )
               })}

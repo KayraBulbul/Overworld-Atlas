@@ -64,14 +64,10 @@ export function LoginPreviewDialog({
       className="login-dialog"
       closeLabel="Close login dialog"
       titleId="login-dialog-title"
-      descriptionId="login-dialog-description"
     >
-      <p className="eyebrow">Member access</p>
-      <h2 id="login-dialog-title">Log in as a returning member</h2>
-      <p className="dialog-description" id="login-dialog-description">
-        Normal Discord login restores an existing community account. It will
-        never create or submit a server application.
-      </p>
+      <div className="dialog-heading">
+        <h2 id="login-dialog-title">Log in as a returning member</h2>
+      </div>
 
       {errorNotice ? (
         <div className="auth-error-notice" role="alert">

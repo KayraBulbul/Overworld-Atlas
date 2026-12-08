@@ -34,11 +34,8 @@ export function StoriesPage() {
   return (
     <>
       <PageMasthead
-        index="03"
-        eyebrow="Field notes"
         title="Stories from the world"
         description="Build journals, travel logs, and records of the moments worth remembering."
-        note="Published entries are ordered newest first from the Overworld Atlas archive."
       />
       <section className="page-shell page-content" aria-label="Story archive">
         {user?.canAuthor ? (

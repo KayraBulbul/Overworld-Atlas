@@ -5,11 +5,8 @@ export function ScreenshotsPage() {
   return (
     <>
       <PageMasthead
-        index="05"
-        eyebrow="Visual archive"
         title="Screenshots from the world"
         description="A full static gallery of builds, journeys, and ordinary evenings around the server."
-        note="Uploaded images, ownership, and moderation replace these fixtures in Phase 7."
       />
       <section
         className="page-shell page-content"

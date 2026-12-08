@@ -23,11 +23,8 @@ export function StoryEditorPage() {
   return (
     <>
       <PageMasthead
-        index="03"
-        eyebrow={isEditing ? 'Edit field note' : 'New field note'}
         title={isEditing ? 'Revise story' : 'Write a story'}
         description="Record build journals, expedition notes, and server history in plain-text paragraphs."
-        note="Separate paragraphs with a blank line. Slugs are generated from the title and stay fixed once created."
       />
 
       <section className="page-shell page-content" aria-label="Story editor">

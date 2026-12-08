@@ -50,11 +50,8 @@ export function EventsPage() {
   return (
     <>
       <PageMasthead
-        index="04"
-        eyebrow="Community calendar"
         title="Plans worth logging in for"
         description="Upcoming expeditions and project nights, followed by a record of recent gatherings."
-        note="All event times are displayed in Australia/Melbourne time (AEST/AEDT)."
       />
       <div className="page-shell page-content events-archive">
         {user?.canAuthor ? (

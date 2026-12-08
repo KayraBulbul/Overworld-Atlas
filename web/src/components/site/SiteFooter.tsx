@@ -8,7 +8,6 @@ export function SiteFooter() {
         <Link className="footer-brand" to="/">
           <img src={brandLogo} alt="Overworld Atlas" width={288} height={163} />
         </Link>
-        <p className="footer-credit">Built by the people who document it.</p>
         <nav className="footer-links" aria-label="Footer navigation">
           <Link to="/map">Map</Link>
           <Link to="/stories">Archive</Link>

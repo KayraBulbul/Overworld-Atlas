@@ -16,15 +16,9 @@ export function JoinApplicationDialog({
       className="join-dialog"
       closeLabel="Close application"
       titleId="join-dialog-title"
-      descriptionId="join-dialog-description"
     >
       <div className="dialog-heading">
-        <p className="eyebrow">Whitelisted survival</p>
         <h2 id="join-dialog-title">Request passage</h2>
-        <p className="dialog-description" id="join-dialog-description">
-          Preview the future application for this private server. Fields can be
-          explored, but nothing is submitted or saved during Phase 1.
-        </p>
       </div>
 
       <div className="join-details" aria-label="Application details">
@@ -34,11 +28,11 @@ export function JoinApplicationDialog({
         </div>
         <div>
           <span>Version</span>
-          <strong>To be confirmed</strong>
+          <strong>26.3</strong>
         </div>
         <div>
           <span>Client</span>
-          <strong>Fabric / Mods pending</strong>
+          <strong>Vanilla</strong>
         </div>
       </div>
 
@@ -84,8 +78,7 @@ export function JoinApplicationDialog({
         </div>
 
         <p className="application-disabled-note" role="note">
-          Applications are not yet accepted through this site. Discord
-          identification and submission arrive in Phase 6.
+          WIP
         </p>
       </form>
     </AccessDialog>

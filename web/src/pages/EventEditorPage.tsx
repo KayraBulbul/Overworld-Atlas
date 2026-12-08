@@ -24,11 +24,8 @@ export function EventEditorPage() {
   return (
     <>
       <PageMasthead
-        index="04"
-        eyebrow={isEditing ? 'Edit event' : 'New event'}
         title={isEditing ? 'Update event' : 'Schedule an event'}
         description="Plan expeditions, project nights, and server gatherings for the community calendar."
-        note="Enter start and end times in Australia/Melbourne time (AEST/AEDT)."
       />
 
       <section className="page-shell page-content" aria-label="Event editor">

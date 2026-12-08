@@ -21,7 +21,7 @@ export const siteContent = {
     blueMapUrl: 'http://51.161.199.235:25674/',
   },
   settlement: {
-    name: 'Overworld Atlas Mountain',
+    name: 'Goon Mountain',
     coordinates: '-1129, 119, 1030',
     dimension: 'Overworld',
     description: 'The promised land',
@@ -31,7 +31,7 @@ export const siteContent = {
     imageWidth: 1280,
     imageHeight: 720,
     imageAlt:
-      "A path through Overworld Atlas Mountain, with Ethan's hole beside the route and the greenhouse and trading hall visible in the background.",
+      "A path through Goon Mountain, with Ethan's hole beside the route and the greenhouse and trading hall visible in the background.",
   },
 } as const
 

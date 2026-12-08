@@ -67,9 +67,8 @@ export function HomePage({
             {status.statusLabel}
           </p>
           <h1 id="home-title">
-            A world shaped by <em>the people who play it.</em>
+            A world shaped by <em>gooners.</em>
           </h1>
-          <p className="hero-intro">{siteContent.server.description}</p>
           <div className="hero-actions">
             <CopyServerAddressButton address={siteContent.server.address} />
             <button
@@ -132,7 +131,6 @@ export function HomePage({
       >
         <div className="page-shell">
           <div className="players-strip-heading" id="players">
-            <p>Live from the server</p>
             <h2 id="players-title">{status.playerHeading}</h2>
           </div>
           <div
@@ -165,13 +163,7 @@ export function HomePage({
       <section className="home-section map-section" aria-labelledby="map-title">
         <div className="page-shell">
           <SectionHeading
-            eyebrow="World survey"
             title="Explore the known world"
-            description={
-              liveMapUrl
-                ? 'Load the live 3D BlueMap right here on demand, or open the full world survey.'
-                : 'A static atlas preview reserves this space for the secure BlueMap integration.'
-            }
             titleId="map-title"
             anchorId="map"
           />
@@ -251,10 +243,7 @@ export function HomePage({
             aria-labelledby="stories-title"
           >
             <div className="story-ledger-heading" id="stories">
-              <div>
-                <p className="eyebrow">From the archive</p>
-                <h2 id="stories-title">Recent stories</h2>
-              </div>
+              <h2 id="stories-title">Recent stories</h2>
               <Link to="/stories">
                 Read the archive <span aria-hidden="true">-&gt;</span>
               </Link>
@@ -331,7 +320,6 @@ export function HomePage({
                 className="featured-event-inner"
                 aria-busy={nextEventQuery.isPending ? true : undefined}
               >
-                <p className="eyebrow">Next on the calendar</p>
                 {nextEventQuery.isPending ? (
                   <>
                     <h2 id="events-title">Checking the calendar</h2>
@@ -412,9 +400,7 @@ export function HomePage({
       >
         <div className="page-shell">
           <SectionHeading
-            eyebrow="From the archive"
             title="Recent screenshots"
-            description="Replaceable views from around the server, ready for the managed gallery in Phase 7."
             linkTo="/screenshots"
             linkLabel="Open the gallery"
             titleId="screenshots-title"
@@ -448,9 +434,7 @@ export function HomePage({
 }
 
 type SectionHeadingProps = {
-  eyebrow: string
   title: string
-  description: string
   linkTo?: string
   linkLabel?: string
   titleId: string
@@ -458,9 +442,7 @@ type SectionHeadingProps = {
 }
 
 function SectionHeading({
-  eyebrow,
   title,
-  description,
   linkTo,
   linkLabel,
   titleId,
@@ -468,11 +450,7 @@ function SectionHeading({
 }: SectionHeadingProps) {
   return (
     <div className="section-heading" id={anchorId}>
-      <div>
-        <p className="eyebrow">{eyebrow}</p>
-        <h2 id={titleId}>{title}</h2>
-      </div>
-      <p>{description}</p>
+      <h2 id={titleId}>{title}</h2>
       {linkTo && linkLabel ? (
         <Link className="section-link" to={linkTo}>
           {linkLabel}
