@@ -1,3 +1,5 @@
+import { apiBaseUrl } from '../../api/client'
+
 export type ServerStatusState = 'online' | 'offline' | 'unavailable'
 
 export type ServerStatusPlayer = {
@@ -30,8 +32,6 @@ type ServerStatusPayload = {
   stale: unknown
   cached: unknown
 }
-
-const defaultApiBaseUrl = 'http://localhost:6969/api/v1'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -150,13 +150,6 @@ export function parseServerStatus(value: unknown): ServerStatus {
     stale: payload.stale,
     cached: payload.cached,
   }
-}
-
-function apiBaseUrl() {
-  return (import.meta.env.VITE_API_BASE_URL || defaultApiBaseUrl).replace(
-    /\/+$/,
-    '',
-  )
 }
 
 export async function fetchServerStatus(signal?: AbortSignal) {

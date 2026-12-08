@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest'
+import {
+  formatEventFullDate,
+  formatEventShortDate,
+  formatEventTimeRange,
+  formatStoryDate,
+} from './dateTime'
+
+describe('Melbourne dateTime formatting', () => {
+  it('formats winter UTC instants in AEST (UTC+10)', () => {
+    const startIso = '2026-08-08T09:00:00Z'
+    const endIso = '2026-08-08T11:30:00Z'
+
+    expect(formatEventShortDate(startIso)).toBe('8 Aug')
+    expect(formatEventFullDate(startIso)).toBe('8 August 2026')
+    expect(formatEventTimeRange(startIso, null)).toContain('7:00 PM')
+    expect(formatEventTimeRange(startIso, null)).toContain('AEST')
+    expect(formatEventTimeRange(startIso, endIso)).toContain(
+      '7:00 PM - 9:30 PM',
+    )
+    expect(formatEventTimeRange(startIso, endIso)).toContain('AEST')
+  })
+
+  it('formats summer UTC instants in AEDT (UTC+11)', () => {
+    const startIso = '2026-01-15T08:00:00Z'
+
+    expect(formatEventShortDate(startIso)).toBe('15 Jan')
+    expect(formatEventTimeRange(startIso, null)).toContain('7:00 PM')
+    expect(formatEventTimeRange(startIso, null)).toContain('AEDT')
+  })
+
+  it('formats story publication dates and handles missing publication date', () => {
+    expect(formatStoryDate('2026-07-24T02:00:00Z')).toBe('24 July 2026')
+    expect(formatStoryDate(null)).toBe('Date pending')
+  })
+})

@@ -1,20 +1,30 @@
 import { tw } from '../styles/tailwindStyles'
 import { Link } from 'react-router-dom'
-import { CopyServerAddressButton } from '../components/server/CopyServerAddressButton'
 import {
-  events,
-  screenshots,
-  siteContent,
-  stories,
-} from '../content/siteContent'
+  formatEventShortDate,
+  formatEventTimeRange,
+  formatStoryDate,
+} from '../api/dateTime'
+import { ContentState } from '../components/content/ContentState'
+import { CopyServerAddressButton } from '../components/server/CopyServerAddressButton'
+import { screenshots, siteContent } from '../content/siteContent'
 import { useAccessPreview } from '../features/access/accessContext'
+import { useEvents } from '../features/events/useEvents'
 import { PlayerHead } from '../features/server-status/PlayerHead'
 import { getServerStatusPresentation } from '../features/server-status/serverStatusPresentation'
 import { useServerStatus } from '../features/server-status/useServerStatus'
+import { useStories } from '../features/stories/useStories'
 
 export function HomePage() {
   const { openJoinPreview } = useAccessPreview()
   const statusQuery = useServerStatus()
+  const storiesQuery = useStories({ page: 1, pageSize: 3 })
+  const nextEventQuery = useEvents({
+    status: 'upcoming',
+    page: 1,
+    pageSize: 1,
+  })
+
   const status = getServerStatusPresentation(
     statusQuery.data,
     statusQuery.isPending
@@ -24,8 +34,8 @@ export function HomePage() {
         : 'success',
   )
   const onlinePlayers = status.confirmedPlayers.slice(0, 4)
-  const upcomingEvents = events.filter((event) => event.period === 'upcoming')
-  const featuredEvent = upcomingEvents[0]
+  const recentStories = storiesQuery.data?.stories.slice(0, 3) ?? []
+  const featuredEvent = nextEventQuery.data?.events[0] ?? null
 
   return (
     <div>
@@ -130,7 +140,7 @@ export function HomePage() {
             ) : null}
           </div>
           <Link className={tw('players-strip-link')} to="/players">
-            View confirmed players <span aria-hidden="true">-&gt;</span>
+            View player directory <span aria-hidden="true">-&gt;</span>
           </Link>
         </div>
       </section>
@@ -143,7 +153,7 @@ export function HomePage() {
           <SectionHeading
             eyebrow="World survey"
             title="Explore the known world"
-            description="A static atlas preview reserves this space for the live BlueMap integration arriving in Phase 2."
+            description="A static atlas preview reserves this space for the secure BlueMap integration."
             titleId="map-title"
             anchorId="map"
           />
@@ -202,28 +212,66 @@ export function HomePage() {
                 Read the archive <span aria-hidden="true">-&gt;</span>
               </Link>
             </div>
-            <div className={tw('story-ledger')}>
-              {stories.slice(0, 3).map((story, index) => (
-                <article className={tw('story-ledger-entry')} key={story.slug}>
-                  <span className={tw('story-number')}>
-                    {String(index + 1).padStart(2, '0')}
-                  </span>
-                  <div>
-                    <p className={tw('story-meta')}>
-                      Archive entry /{' '}
-                      <time dateTime={story.publishedAt}>
-                        {story.dateLabel}
-                      </time>
+            <div
+              className={tw('story-ledger')}
+              aria-busy={storiesQuery.isPending ? true : undefined}
+            >
+              {storiesQuery.isPending ? (
+                <p className={tw('home-feed-empty')}>
+                  Loading recent stories from the archive...
+                </p>
+              ) : storiesQuery.isError ? (
+                <ContentState
+                  kind="error"
+                  title="Stories unavailable"
+                  message="We could not load recent stories right now."
+                  actionLabel="Try again"
+                  onAction={() => void storiesQuery.refetch()}
+                />
+              ) : recentStories.length === 0 ? (
+                <p className={tw('home-feed-empty')}>
+                  No stories have been published yet.
+                </p>
+              ) : (
+                recentStories.map((story, index) => (
+                  <article
+                    className={tw('story-ledger-entry')}
+                    data-testid="home-story-entry"
+                    key={story.slug}
+                  >
+                    <span className={tw('story-number')}>
+                      {String(index + 1).padStart(2, '0')}
+                    </span>
+                    <div>
+                      <p className={tw('story-meta')}>
+                        Archive entry /{' '}
+                        {story.publishedAt ? (
+                          <time dateTime={story.publishedAt}>
+                            {formatStoryDate(story.publishedAt)}
+                          </time>
+                        ) : (
+                          <span>{formatStoryDate(story.publishedAt)}</span>
+                        )}
+                      </p>
+                      <h3>
+                        <Link
+                          className={tw('editorial-heading-link')}
+                          to={`/stories/${encodeURIComponent(story.slug)}`}
+                        >
+                          {story.title}
+                        </Link>
+                      </h3>
+                      <p>{story.excerpt}</p>
+                    </div>
+                    <p className={tw('story-author')}>
+                      <span aria-hidden="true">
+                        {story.author.username.charAt(0)}
+                      </span>
+                      By {story.author.username}
                     </p>
-                    <h3>{story.title}</h3>
-                    <p>{story.excerpt}</p>
-                  </div>
-                  <p className={tw('story-author')}>
-                    <span aria-hidden="true">{story.author.charAt(0)}</span>
-                    By {story.author}
-                  </p>
-                </article>
-              ))}
+                  </article>
+                ))
+              )}
             </div>
           </section>
 
@@ -231,33 +279,82 @@ export function HomePage() {
             className={tw('home-section events-section')}
             aria-labelledby="events-title"
           >
-            {featuredEvent ? (
-              <article className={tw('featured-event')} id="events">
-                <div className={tw('featured-event-inner')}>
-                  <p className={tw('eyebrow')}>Next on the calendar</p>
-                  <h2 id="events-title">{featuredEvent.title}</h2>
-                  <time
-                    className={tw('featured-event-date')}
-                    dateTime={featuredEvent.startsAt}
-                  >
-                    <strong>{featuredEvent.dateLabel}</strong>
-                    <span>{featuredEvent.timeLabel}</span>
-                  </time>
-                  <p className={tw('featured-event-description')}>
-                    {featuredEvent.description}
-                  </p>
-                  <p className={tw('featured-event-organiser')}>
-                    <span aria-hidden="true">
-                      {featuredEvent.organiser.charAt(0)}
-                    </span>
-                    Organised by {featuredEvent.organiser}
-                  </p>
-                  <Link className={tw('featured-event-link')} to="/events">
-                    View event details
-                  </Link>
-                </div>
-              </article>
-            ) : null}
+            <article className={tw('featured-event')} id="events">
+              <div
+                className={tw('featured-event-inner')}
+                aria-busy={nextEventQuery.isPending ? true : undefined}
+              >
+                <p className={tw('eyebrow')}>Next on the calendar</p>
+                {nextEventQuery.isPending ? (
+                  <>
+                    <h2 id="events-title">Checking the calendar</h2>
+                    <p className={tw('featured-event-description')}>
+                      Loading the next scheduled community event...
+                    </p>
+                    <Link className={tw('featured-event-link')} to="/events">
+                      View event calendar
+                    </Link>
+                  </>
+                ) : nextEventQuery.isError ? (
+                  <>
+                    <h2 id="events-title">Calendar unavailable</h2>
+                    <p className={tw('featured-event-description')}>
+                      We could not load upcoming events right now.
+                    </p>
+                    <button
+                      className={tw('content-state-action')}
+                      type="button"
+                      onClick={() => void nextEventQuery.refetch()}
+                    >
+                      Try again
+                    </button>
+                  </>
+                ) : featuredEvent ? (
+                  <>
+                    <h2 id="events-title">{featuredEvent.title}</h2>
+                    <time
+                      className={tw('featured-event-date')}
+                      dateTime={featuredEvent.startDate}
+                    >
+                      <strong>
+                        {formatEventShortDate(featuredEvent.startDate)}
+                      </strong>
+                      <span>
+                        {formatEventTimeRange(
+                          featuredEvent.startDate,
+                          featuredEvent.endDate,
+                        )}
+                      </span>
+                    </time>
+                    <p className={tw('featured-event-description')}>
+                      {featuredEvent.description}
+                    </p>
+                    <p className={tw('featured-event-organiser')}>
+                      <span aria-hidden="true">
+                        {featuredEvent.organiser.username.charAt(0)}
+                      </span>
+                      Organised by {featuredEvent.organiser.username}
+                    </p>
+                    <Link
+                      className={tw('featured-event-link')}
+                      to={`/events/${encodeURIComponent(featuredEvent.slug)}`}
+                    >
+                      View event details
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    <h2 id="events-title">No upcoming events</h2>
+                    <p className={tw('featured-event-description')}>
+                      Nothing is currently scheduled on the community calendar.
+                    </p>
+                    <Link className={tw('featured-event-link')} to="/events">
+                      Browse the archive
+                    </Link>
+                  </>
+                )}
+              </div>
+            </article>
           </section>
         </div>
       </div>
