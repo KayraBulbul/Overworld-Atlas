@@ -1,0 +1,19 @@
+{
+	auto_https off
+}
+
+http://api.{$SITE_DOMAIN} {
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+	reverse_proxy api:8080
+}
+
+http://map.{$SITE_DOMAIN} {
+	reverse_proxy {$BLUEMAP_UPSTREAM} {
+		header_down -X-Frame-Options
+		header_down Content-Security-Policy "frame-ancestors 'self' https://{$SITE_DOMAIN}"
+		header_down X-Content-Type-Options "nosniff"
+	}
+}

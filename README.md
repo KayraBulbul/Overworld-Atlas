@@ -6,9 +6,9 @@ Project status, planning, and session history are tracked with [Trail](https://g
 
 ## Stack
 
-- **Frontend (`web/`)**: React, TypeScript, Vite, React Router, TanStack Query, modern nested CSS
-- **Backend (`api/`)**: Go, Chi, `pgx/v5`, `sqlc`, Goose, `log/slog`
-- **Database**: PostgreSQL (local Docker Compose for development; Neon Sydney for production)
+- **Frontend (`web/`)**: React, TypeScript, Vite, React Router, TanStack Query, modern nested CSS (Cloudflare Pages)
+- **Backend (`api/`)**: Go, Chi, `pgx/v5`, `sqlc`, Goose, `log/slog` (Docker on Proxmox via Cloudflare Tunnel + Caddy)
+- **Database**: PostgreSQL 17 (Docker Compose locally and on Proxmox)
 
 ## Requirements
 
@@ -44,7 +44,8 @@ In development, Vite proxies `/api` to `http://localhost:8080`. In production, e
 
 ## API Endpoints (`/api/v1`)
 
-- `GET /api/v1/health` — Internal API health check (independent of PostgreSQL and Minecraft)
+- `GET /api/v1/health` — Internal API liveness check (independent of PostgreSQL and Minecraft)
+- `GET /api/v1/ready` — Readiness probe verifying PostgreSQL connectivity
 - `GET /api/v1/server/status` — Live Minecraft server-list status with short in-memory cache and stale fallback
 - `GET /api/v1/players` — Paginated persistent player directory with optional case-insensitive `?search=`
 - `GET /api/v1/players/{username}` — Case-insensitive player profile lookup
@@ -68,3 +69,7 @@ make check
 ```
 
 This runs Prettier formatting checks, oxlint, TypeScript type checking, Vitest tests, Vite production build, `gofmt`, `go vet`, `go test -race` (including PostgreSQL integration tests when `TEST_DATABASE_URL` is set), and the Go server build.
+
+## Production Deployment
+
+See [deploy/README.md](deploy/README.md) for the Cloudflare Pages + Proxmox (Docker Compose, Caddy, Cloudflare Tunnel, rolling backups, and HTTPS BlueMap proxy) setup guide.

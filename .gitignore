@@ -3,6 +3,7 @@
 api/.env
 web/.env
 web/.env.local
+deploy/.env.prod
 
 # Local build and tooling output
 web/node_modules/

@@ -2496,4 +2496,41 @@
       }
     }
   }
+
+  .map-live-link {
+    margin-top: 0;
+  }
+
+  .bluemap-stage {
+    position: relative;
+    min-height: calc(100vh - var(--header-height) - 8rem);
+    background: var(--surface);
+  }
+
+  .bluemap-frame {
+    display: block;
+    width: 100%;
+    height: calc(100vh - var(--header-height) - 8rem);
+    min-height: 30rem;
+    border: 0;
+  }
+
+  .bluemap-status {
+    position: absolute;
+    z-index: 1;
+    top: 1rem;
+    left: 1rem;
+    padding: 0.45rem 0.75rem;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-strong);
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .bluemap-fallback {
+    border: 0;
+  }
 }
