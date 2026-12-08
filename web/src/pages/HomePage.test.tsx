@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { siteContent } from '../content/siteContent'
@@ -233,5 +233,63 @@ describe('HomePage', () => {
     expect(screen.getByText('5 players online')).toBeInTheDocument()
     expect(screen.getByText(/names are not available/)).toBeInTheDocument()
     expect(screen.queryByTestId('player-preview')).not.toBeInTheDocument()
+  })
+
+  it('loads the live BlueMap iframe inline on demand and allows closing it', async () => {
+    mockHomeApi()
+    const { container } = renderWithQueryClient(
+      <MemoryRouter>
+        <AccessPreviewProvider>
+          <HomePage blueMapUrl="https://map.overworldatlas.example/" />
+        </AccessPreviewProvider>
+      </MemoryRouter>,
+    )
+
+    expect(container.querySelector('iframe')).not.toBeInTheDocument()
+    expect(screen.queryByText(/not live/i)).not.toBeInTheDocument()
+
+    const loadButton = screen.getByRole('button', {
+      name: /load interactive map/i,
+    })
+    fireEvent.click(loadButton)
+
+    const iframe = container.querySelector('iframe')
+    expect(iframe).toBeInTheDocument()
+    expect(iframe).toHaveAttribute('src', 'https://map.overworldatlas.example/')
+    expect(iframe).toHaveAttribute(
+      'sandbox',
+      'allow-scripts allow-same-origin allow-popups',
+    )
+    expect(screen.getByText('Loading live world map...')).toBeInTheDocument()
+
+    fireEvent.load(iframe!)
+    expect(
+      screen.queryByText('Loading live world map...'),
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /close preview/i }))
+    expect(container.querySelector('iframe')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /load interactive map/i }),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the static preview when no HTTPS BlueMap URL is configured', () => {
+    mockHomeApi()
+    const { container } = renderWithQueryClient(
+      <MemoryRouter>
+        <AccessPreviewProvider>
+          <HomePage blueMapUrl="" />
+        </AccessPreviewProvider>
+      </MemoryRouter>,
+    )
+
+    expect(container.querySelector('iframe')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /load interactive map/i }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Static atlas preview / Not live'),
+    ).toBeInTheDocument()
   })
 })

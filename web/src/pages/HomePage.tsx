@@ -1,10 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { resolveSecureBlueMapUrl } from '../api/blueMap'
 import {
   formatEventShortDate,
   formatEventTimeRange,
   formatStoryDate,
 } from '../api/dateTime'
+import { BlueMapFrame } from '../components/content/BlueMapFrame'
 import { ContentState } from '../components/content/ContentState'
 import { MapPreview } from '../components/content/MapPreview'
 import { CopyServerAddressButton } from '../components/server/CopyServerAddressButton'
@@ -16,9 +19,17 @@ import { getServerStatusPresentation } from '../features/server-status/serverSta
 import { useServerStatus } from '../features/server-status/useServerStatus'
 import { prefetchStory, useStories } from '../features/stories/useStories'
 
-export function HomePage() {
+type HomePageProps = {
+  blueMapUrl?: string
+}
+
+export function HomePage({
+  blueMapUrl = import.meta.env.VITE_BLUEMAP_URL,
+}: HomePageProps = {}) {
   const queryClient = useQueryClient()
   const { openJoinPreview } = useAccessPreview()
+  const liveMapUrl = resolveSecureBlueMapUrl(blueMapUrl)
+  const [isLiveMapActive, setIsLiveMapActive] = useState(false)
   const statusQuery = useServerStatus()
   const storiesQuery = useStories({ page: 1, pageSize: 3 })
   const nextEventQuery = useEvents({
@@ -156,7 +167,11 @@ export function HomePage() {
           <SectionHeading
             eyebrow="World survey"
             title="Explore the known world"
-            description="A static atlas preview reserves this space for the secure BlueMap integration."
+            description={
+              liveMapUrl
+                ? 'Load the live 3D BlueMap right here on demand, or open the full world survey.'
+                : 'A static atlas preview reserves this space for the secure BlueMap integration.'
+            }
             titleId="map-title"
             anchorId="map"
           />
@@ -164,17 +179,63 @@ export function HomePage() {
             <div className="map-window-toolbar">
               <span className="map-window-title">
                 <span aria-hidden="true" />
-                Overworld Atlas world map
+                {liveMapUrl && isLiveMapActive
+                  ? 'Overworld Atlas live BlueMap'
+                  : 'Overworld Atlas world map'}
               </span>
-              <div className="map-window-controls" aria-hidden="true">
-                <span>-</span>
-                <span>o</span>
-                <span>+</span>
-              </div>
+              {liveMapUrl && isLiveMapActive ? (
+                <button
+                  className="map-window-action"
+                  type="button"
+                  onClick={() => setIsLiveMapActive(false)}
+                >
+                  Close preview
+                </button>
+              ) : (
+                <div className="map-window-controls" aria-hidden="true">
+                  <span>-</span>
+                  <span>o</span>
+                  <span>+</span>
+                </div>
+              )}
             </div>
-            <MapPreview ariaLabel="Stylised placeholder map with rivers, routes, and settlement markers" />
+            {liveMapUrl ? (
+              isLiveMapActive ? (
+                <BlueMapFrame src={liveMapUrl} variant="embedded" />
+              ) : (
+                <div className="map-preview-stage">
+                  <MapPreview
+                    ariaLabel="Stylised atlas preview with rivers, routes, and settlement markers"
+                    scaleLabel={null}
+                  />
+                  <div className="map-launch-overlay">
+                    <div className="map-launch-card">
+                      <p className="eyebrow">Live 3D BlueMap</p>
+                      <button
+                        className="map-launch-button"
+                        type="button"
+                        onClick={() => setIsLiveMapActive(true)}
+                      >
+                        Load interactive map
+                      </button>
+                      <p className="map-launch-note">
+                        Loads on demand to keep the home page fast.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )
+            ) : (
+              <MapPreview ariaLabel="Stylised placeholder map with rivers, routes, and settlement markers" />
+            )}
             <div className="map-window-footer">
-              <span>Static atlas preview / Not live</span>
+              <span>
+                {liveMapUrl
+                  ? isLiveMapActive
+                    ? 'Live BlueMap active'
+                    : 'Live 3D BlueMap · Click to load inline'
+                  : 'Static atlas preview / Not live'}
+              </span>
               <Link to="/map">
                 Explore the full world <span aria-hidden="true">-&gt;</span>
               </Link>
