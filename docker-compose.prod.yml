@@ -9,7 +9,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -34,7 +34,7 @@ services:
     restart: unless-stopped
     depends_on:
       api:
-        condition: service_healthy
+        condition: service_started
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN:?SITE_DOMAIN is required}
       BLUEMAP_UPSTREAM: ${BLUEMAP_UPSTREAM:?BLUEMAP_UPSTREAM is required}
@@ -42,11 +42,13 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
 
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.12.0
     restart: unless-stopped
     depends_on:
       - caddy
-    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?CLOUDFLARE_TUNNEL_TOKEN is required}
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?CLOUDFLARE_TUNNEL_TOKEN is required}
+    command: tunnel --no-autoupdate run
 
   db-backup:
     image: postgres:17-alpine
@@ -56,8 +58,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-overworld_atlas}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-overworld_atlas}?sslmode=disable
-      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
-      BACKUP_UPLOAD_CMD: ${BACKUP_UPLOAD_CMD:-}
+      BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-7}
     volumes:
       - ./deploy/backup-postgres.sh:/usr/local/bin/backup-postgres.sh:ro
       - postgres_backups:/backups
@@ -65,7 +66,7 @@ services:
       - /bin/sh
       - -c
       - |
-        printf '0 3 * * * /usr/local/bin/backup-postgres.sh\n' > /etc/crontabs/root
+        printf '0 3 * * * sh /usr/local/bin/backup-postgres.sh\n' > /etc/crontabs/root
         exec crond -f -l 6
 
 volumes:

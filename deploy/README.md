@@ -15,15 +15,17 @@ Connect this GitHub repository to Cloudflare Pages:
 - **Root directory:** `web`
 - **Build command:** `npm run build`
 - **Build output directory:** `dist`
-- **Node version:** `22`
+- **Node version:** Set `NODE_VERSION=22` in Pages environment variables (also pinned in `web/.nvmrc`)
 - **Production environment variables:**
-  - `VITE_API_BASE_URL=https://api.<SITE_DOMAIN>/api/v1`
+  - `VITE_API_BASE_URL=https://api.<SITE_DOMAIN>/api/v1` (required on Cloudflare Pages builds — must use `https://`)
   - `VITE_BLUEMAP_URL=https://map.<SITE_DOMAIN>/`
 - Bind custom domain `<SITE_DOMAIN>`.
 
-During `vite build`, `web/vite.config.ts` automatically generates `dist/_headers` with immutable caching for `/assets/*` and `/fonts/*` plus a strict CSP (zero `'unsafe-inline'`, locked to the exact `VITE_API_BASE_URL` and `VITE_BLUEMAP_URL` origins).
+During `vite build`, `web/vite.config.ts` automatically generates `dist/_headers` with immutable caching for hashed `/assets/*`, 30-day caching for `/fonts/*`, and a strict CSP (zero `'unsafe-inline'`, locked to the exact `VITE_API_BASE_URL` and `VITE_BLUEMAP_URL` origins).
 
-## 2. Cloudflare Tunnel
+*(Note: Cloudflare Pages preview URLs `*.pages.dev` will not match production `CORS_ALLOWED_ORIGIN` or `frame-ancestors`; test live API/map integration on the custom domain.)*
+
+## 2. Cloudflare Tunnel & Edge Caching
 
 In Cloudflare Zero Trust → Networks → Tunnels, create a tunnel and configure two public hostnames pointing at the internal Caddy service:
 
@@ -32,41 +34,60 @@ In Cloudflare Zero Trust → Networks → Tunnels, create a tunnel and configure
 | `api.<SITE_DOMAIN>` | `http://caddy:80` |
 | `map.<SITE_DOMAIN>` | `http://caddy:80` |
 
+Optional bandwidth tip: add a Cloudflare Cache Rule on `map.<SITE_DOMAIN>` matching `/maps/*/tiles/*` with a short Edge TTL (e.g. 5–15 minutes) so BlueMap tile requests are served from Cloudflare's edge instead of traversing your Proxmox uplink twice.
+
 Copy the tunnel token into `CLOUDFLARE_TUNNEL_TOKEN` in `deploy/.env.prod`.
 
 ## 3. Proxmox Host Setup
 
-Inside a dedicated Docker-enabled VM or LXC on Proxmox:
+Because this repository is **private**, authenticate both Git (for `deploy/Caddyfile` and `backup-postgres.sh`) and GHCR (for the private API container image) on your Proxmox VM/LXC:
 
-```bash
-cp deploy/.env.prod.example deploy/.env.prod
-# Edit deploy/.env.prod with your domain, strong Postgres password, and tunnel token
-docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod pull
-docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod up -d
-```
+1. **Clone the repo** using a read-only GitHub Deploy Key (Settings → Deploy keys):
+   ```bash
+   git clone git@github.com:KayraBulbul/Overworld-Atlas.git
+   cd Overworld-Atlas
+   ```
+2. **Log in to GHCR** with a read-only GitHub PAT (`read:packages` scope — or mark the package public in GHCR package settings):
+   ```bash
+   echo "$GHCR_READ_PAT" | docker login ghcr.io -u <github-username> --password-stdin
+   ```
+3. **Configure env and start the stack** (generate a URL-safe Postgres password with `openssl rand -hex 32`):
+   ```bash
+   cp deploy/.env.prod.example deploy/.env.prod
+   # Edit deploy/.env.prod with SITE_DOMAIN, POSTGRES_PASSWORD, and CLOUDFLARE_TUNNEL_TOKEN
+   docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod pull
+   docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod up -d
+   ```
 
-On startup, the API container verifies PostgreSQL connectivity and automatically applies embedded Goose migrations before serving traffic. Docker monitors health via `/server -healthcheck` (`GET /api/v1/ready`).
+On startup, the API container verifies PostgreSQL connectivity and automatically applies embedded Goose migrations (under a PostgreSQL session lock) before serving traffic. Docker monitors container readiness via `/server -healthcheck` (`GET /api/v1/ready` over loopback).
 
 ## 4. Routine Updates
 
-Merges to `main` touching `api/` automatically publish a new ~12–14 MB distroless image to GHCR via `.github/workflows/publish-api.yml`. Update on Proxmox with:
+After CI passes on `main`, `.github/workflows/publish-api.yml` builds and pushes a ~24 MB distroless image to GHCR. Update on Proxmox with:
 
 ```bash
+git pull --ff-only
 docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod pull api
 docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod up -d api
 ```
 
-## 5. Backups & Post-Deploy Verification
+## 5. Backups, Restore & Verification
 
-- Daily at 03:00 UTC, `db-backup` writes a gzip-compressed `pg_dump` to the `postgres_backups` volume and prunes files older than `BACKUP_RETENTION_DAYS` (default 7 days; text/metadata only, typically a few MB total).
-- Verify manually:
+- Daily at 03:00 UTC, `db-backup` writes a verified gzip-compressed `pg_dump` to the `postgres_backups` volume and keeps the newest `BACKUP_RETENTION_COUNT` valid archives (default 7; text/metadata only, typically a few MB total).
+- **Off-box Cloudflare R2 sync (recommended):** install `rclone` on the Proxmox host, find the volume mountpoint with `docker volume inspect --format '{{.Mountpoint}}' overworld-atlas_postgres_backups`, and run a daily host cron/systemd timer executing `rclone sync <mountpoint> r2:<bucket>/postgres-backups`.
+- **Manual backup & verification:**
   ```bash
   # Trigger one backup immediately
-  docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod exec db-backup /usr/local/bin/backup-postgres.sh
+  docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod exec db-backup sh /usr/local/bin/backup-postgres.sh
 
   # Verify edge compression, health, and readiness
   curl -sI -H 'Accept-Encoding: zstd, br, gzip' "https://api.<SITE_DOMAIN>/api/v1/stories"
   curl -fsS "https://api.<SITE_DOMAIN>/api/v1/health"
   curl -fsS "https://api.<SITE_DOMAIN>/api/v1/ready"
   ```
-- For off-box Cloudflare R2 backups (free 10 GB tier), sync the `postgres_backups` volume from the Proxmox host via `rclone sync` on a daily systemd timer/cron, or set `BACKUP_UPLOAD_CMD`.
+- **Restore from a backup archive:**
+  ```bash
+  gunzip -c /path/to/overworld_atlas_<timestamp>.sql.gz \
+    | docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod exec -T postgres \
+        psql -U overworld_atlas -d overworld_atlas
+  ```

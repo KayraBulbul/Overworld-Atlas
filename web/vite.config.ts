@@ -1,6 +1,9 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+
+const configDir = fileURLToPath(new URL('.', import.meta.url))
 
 function parseHttpsOrigin(raw: string | undefined): string | null {
   if (!raw) {
@@ -14,9 +17,18 @@ function parseHttpsOrigin(raw: string | undefined): string | null {
   }
 }
 
-function buildCloudflareHeaders(env: Record<string, string>): string {
+function buildCloudflareHeaders(
+  env: Record<string, string>,
+  mode: string,
+): { source: string; apiOrigin: string | null; mapOrigin: string | null } {
   const apiOrigin = parseHttpsOrigin(env.VITE_API_BASE_URL)
   const mapOrigin = parseHttpsOrigin(env.VITE_BLUEMAP_URL)
+
+  if (mode === 'production' && process.env.CF_PAGES && !apiOrigin) {
+    throw new Error(
+      'Cloudflare Pages production builds require VITE_API_BASE_URL to be a valid https:// URL.',
+    )
+  }
 
   const connectSrc = apiOrigin ? `'self' ${apiOrigin}` : "'self'"
   const frameSrc = mapOrigin ?? "'none'"
@@ -29,17 +41,18 @@ function buildCloudflareHeaders(env: Record<string, string>): string {
     "img-src 'self' https://api.mineatar.io data:",
     `connect-src ${connectSrc}`,
     `frame-src ${frameSrc}`,
+    "object-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",
   ].join('; ')
 
-  return [
+  const source = [
     '/assets/*',
     '  Cache-Control: public, max-age=31536000, immutable',
     '',
     '/fonts/*',
-    '  Cache-Control: public, max-age=31536000, immutable',
+    '  Cache-Control: public, max-age=2592000',
     '',
     '/theme-init.js',
     '  Cache-Control: public, max-age=3600',
@@ -47,31 +60,41 @@ function buildCloudflareHeaders(env: Record<string, string>): string {
     '/*',
     '  X-Content-Type-Options: nosniff',
     '  Referrer-Policy: strict-origin-when-cross-origin',
+    '  Cross-Origin-Opener-Policy: same-origin',
     '  Permissions-Policy: camera=(), microphone=(), geolocation=()',
     `  Content-Security-Policy: ${csp}`,
     '',
   ].join('\n')
+
+  return { source, apiOrigin, mapOrigin }
 }
 
-function cloudflareHeadersPlugin(env: Record<string, string>): Plugin {
+function cloudflareHeadersPlugin(
+  env: Record<string, string>,
+  mode: string,
+): Plugin {
   return {
     name: 'cloudflare-pages-headers',
     apply: 'build',
     generateBundle() {
+      const { source, apiOrigin, mapOrigin } = buildCloudflareHeaders(env, mode)
+      console.info(
+        `[cloudflare-pages-headers] connect-src=${apiOrigin ?? "'self'"} frame-src=${mapOrigin ?? "'none'"}`,
+      )
       this.emitFile({
         type: 'asset',
         fileName: '_headers',
-        source: buildCloudflareHeaders(env),
+        source,
       })
     },
   }
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), 'VITE_')
+  const env = loadEnv(mode, configDir, 'VITE_')
 
   return {
-    plugins: [react(), cloudflareHeadersPlugin(env)],
+    plugins: [react(), cloudflareHeadersPlugin(env, mode)],
     server: {
       proxy: {
         '/api': 'http://localhost:8080',

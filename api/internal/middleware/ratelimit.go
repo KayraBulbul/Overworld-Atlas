@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	rateLimiterEntryTTL   = 3 * time.Minute
+	rateLimiterEntryTTL   = 30 * time.Second
 	rateLimiterMaxEntries = 10_000
-	rateLimiterSweepEvery = time.Minute
+	rateLimiterSweepEvery = 30 * time.Second
 )
 
 type visitorLimiter struct {
@@ -47,21 +47,29 @@ func (s *rateLimiterStore) allow(key string) bool {
 	defer s.mu.Unlock()
 
 	now := s.now()
-	if now.Sub(s.lastSweep) >= rateLimiterSweepEvery || len(s.visitors) >= rateLimiterMaxEntries {
+	if now.Sub(s.lastSweep) >= rateLimiterSweepEvery {
 		for k, v := range s.visitors {
 			if now.Sub(v.lastSeen) > rateLimiterEntryTTL {
 				delete(s.visitors, k)
 			}
-		}
-		// If still at cap under extreme IP flood, drop oldest batch by clearing.
-		if len(s.visitors) >= rateLimiterMaxEntries {
-			clear(s.visitors)
 		}
 		s.lastSweep = now
 	}
 
 	entry, ok := s.visitors[key]
 	if !ok {
+		if len(s.visitors) >= rateLimiterMaxEntries {
+			// Reclaim expired entries before shedding new visitors.
+			for k, v := range s.visitors {
+				if now.Sub(v.lastSeen) > rateLimiterEntryTTL {
+					delete(s.visitors, k)
+				}
+			}
+			s.lastSweep = now
+			if len(s.visitors) >= rateLimiterMaxEntries {
+				return false
+			}
+		}
 		entry = &visitorLimiter{limiter: rate.NewLimiter(s.limit, s.burst)}
 		s.visitors[key] = entry
 	}
@@ -69,59 +77,64 @@ func (s *rateLimiterStore) allow(key string) bool {
 	return entry.limiter.Allow()
 }
 
-func isTrustedProxyAddr(remoteAddr string) bool {
+func parseRemoteAddr(remoteAddr string) (netip.Addr, bool) {
 	host := remoteAddr
 	if h, _, err := net.SplitHostPort(remoteAddr); err == nil {
 		host = h
 	}
 	addr, err := netip.ParseAddr(strings.TrimSpace(host))
 	if err != nil {
-		return false
+		return netip.Addr{}, false
 	}
-	addr = addr.Unmap()
-	return addr.IsLoopback() || addr.IsPrivate()
+	return addr.Unmap(), true
 }
 
-// clientIP resolves the visitor IP, trusting CF-Connecting-IP (then X-Forwarded-For)
-// only when the TCP peer is a loopback or private proxy address (Caddy / cloudflared).
-func clientIP(r *http.Request) string {
-	remoteHost := r.RemoteAddr
-	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		remoteHost = h
-	}
+func isLoopbackPeer(remoteAddr string) bool {
+	addr, ok := parseRemoteAddr(remoteAddr)
+	return ok && addr.IsLoopback()
+}
 
-	if isTrustedProxyAddr(r.RemoteAddr) {
+func normalizeBucketKey(addr netip.Addr) string {
+	addr = addr.Unmap()
+	if addr.Is6() {
+		return netip.PrefixFrom(addr, 64).Masked().String()
+	}
+	return addr.String()
+}
+
+// clientIPKey resolves a rate-limit key, trusting CF-Connecting-IP only when
+// the TCP peer is a loopback or private proxy address (Caddy / cloudflared)
+// and bucketing IPv6 addresses by /64 prefix.
+func clientIPKey(r *http.Request) string {
+	peer, ok := parseRemoteAddr(r.RemoteAddr)
+	if ok && (peer.IsLoopback() || peer.IsPrivate()) {
 		if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
 			if addr, err := netip.ParseAddr(cfIP); err == nil {
-				return addr.Unmap().String()
-			}
-		}
-		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-			first, _, _ := strings.Cut(xff, ",")
-			if addr, err := netip.ParseAddr(strings.TrimSpace(first)); err == nil {
-				return addr.Unmap().String()
+				return normalizeBucketKey(addr)
 			}
 		}
 	}
 
-	if addr, err := netip.ParseAddr(strings.TrimSpace(remoteHost)); err == nil {
-		return addr.Unmap().String()
+	if ok {
+		return normalizeBucketKey(peer)
 	}
-	return remoteHost
+	return r.RemoteAddr
 }
 
-// RateLimit enforces a per-IP token bucket rate limit while exempting health probes.
+// RateLimit enforces a per-IP (/64 for IPv6) token bucket rate limit while
+// exempting local loopback health/readiness probes.
 func RateLimit(reqPerSec float64, burst int) func(http.Handler) http.Handler {
 	store := newRateLimiterStore(reqPerSec, burst)
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/api/v1/health" || r.URL.Path == "/api/v1/ready" {
+			isProbe := r.URL.Path == "/api/v1/health" || r.URL.Path == "/api/v1/ready"
+			if isProbe && isLoopbackPeer(r.RemoteAddr) {
 				next.ServeHTTP(w, r)
 				return
 			}
 
-			if !store.allow(clientIP(r)) {
+			if !store.allow(clientIPKey(r)) {
 				w.Header().Set("Retry-After", "1")
 				respond.WithError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, please try again shortly")
 				return

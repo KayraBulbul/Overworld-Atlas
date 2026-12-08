@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { resolveSecureBlueMapUrl } from '../api/blueMap'
 import { MapPreview } from '../components/content/MapPreview'
 import { PageMasthead } from '../components/content/PageMasthead'
 import { siteContent } from '../content/siteContent'
+
+const slowLoadTimeoutMs = 12_000
 
 type MapPageProps = {
   blueMapUrl?: string
@@ -12,9 +14,19 @@ export function MapPage({
   blueMapUrl = import.meta.env.VITE_BLUEMAP_URL,
 }: MapPageProps) {
   const liveMapUrl = resolveSecureBlueMapUrl(blueMapUrl)
-  const [frameState, setFrameState] = useState<'loading' | 'loaded' | 'error'>(
+  const [frameState, setFrameState] = useState<'loading' | 'loaded' | 'slow'>(
     'loading',
   )
+
+  useEffect(() => {
+    if (!liveMapUrl) {
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setFrameState((current) => (current === 'loading' ? 'slow' : current))
+    }, slowLoadTimeoutMs)
+    return () => window.clearTimeout(timer)
+  }, [liveMapUrl])
 
   return (
     <>
@@ -66,14 +78,6 @@ export function MapPage({
                 <span aria-hidden="true" />
                 Overworld Atlas live BlueMap
               </span>
-              <a
-                className="read-more-link map-live-link"
-                href={liveMapUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                New tab <span aria-hidden="true">-&gt;</span>
-              </a>
             </div>
             <div className="bluemap-stage">
               {frameState === 'loading' ? (
@@ -81,34 +85,29 @@ export function MapPage({
                   Loading live world map...
                 </p>
               ) : null}
-              {frameState === 'error' ? (
-                <div className="archive-empty bluemap-fallback" role="alert">
-                  <p className="eyebrow">Map unavailable</p>
-                  <strong>Could not load the embedded map</strong>
-                  <p>
-                    The live BlueMap proxy did not respond inside this frame.
-                    You can still open the map directly in a new tab.
-                  </p>
+              {frameState === 'slow' ? (
+                <p className="bluemap-status" role="status">
+                  Taking longer than usual —{' '}
                   <a
                     className="text-link"
                     href={liveMapUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    Open BlueMap directly
+                    open in new tab
                   </a>
-                </div>
-              ) : (
-                <iframe
-                  className="bluemap-frame"
-                  src={liveMapUrl}
-                  title="Overworld Atlas live world map"
-                  loading="eager"
-                  referrerPolicy="no-referrer"
-                  onLoad={() => setFrameState('loaded')}
-                  onError={() => setFrameState('error')}
-                />
-              )}
+                </p>
+              ) : null}
+              <iframe
+                className="bluemap-frame"
+                src={liveMapUrl}
+                title="Overworld Atlas live world map"
+                loading="eager"
+                referrerPolicy="no-referrer"
+                sandbox="allow-scripts allow-same-origin allow-popups"
+                allow="fullscreen"
+                onLoad={() => setFrameState('loaded')}
+              />
             </div>
           </div>
         ) : (

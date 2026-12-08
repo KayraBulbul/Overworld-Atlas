@@ -1,16 +1,15 @@
 name: Publish API Image
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-    paths:
-      - 'api/**'
-      - '.github/workflows/publish-api.yml'
   workflow_dispatch:
 
 concurrency:
   group: publish-api-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -19,10 +18,15 @@ permissions:
 jobs:
   build-and-push:
     name: Build and push API image
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -34,11 +38,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Lowercase repository owner for GHCR image name
+      - name: Compute GHCR image metadata
         id: meta
         run: |
           owner=$(printf '%s' "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          sha=$(printf '%s' "${{ github.sha }}" | cut -c1-12)
+          commit="${{ github.event.workflow_run.head_sha || github.sha }}"
+          sha=$(printf '%s' "$commit" | cut -c1-12)
           printf 'image=ghcr.io/%s/overworld-atlas-api\n' "$owner" >> "$GITHUB_OUTPUT"
           printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
 
@@ -48,6 +53,8 @@ jobs:
           context: ./api
           file: ./api/Dockerfile
           push: true
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
           tags: |
             ${{ steps.meta.outputs.image }}:latest
             ${{ steps.meta.outputs.image }}:sha-${{ steps.meta.outputs.sha }}

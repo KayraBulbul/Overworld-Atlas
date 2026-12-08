@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM golang:1.26-alpine AS builder
+FROM golang:1.26.5-alpine AS builder
 WORKDIR /src
 
 COPY go.mod go.sum ./
@@ -14,9 +14,8 @@ WORKDIR /
 COPY --from=builder /out/server /server
 
 EXPOSE 8080
-USER nonroot:nonroot
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --start-interval=2s --retries=3 \
   CMD ["/server", "-healthcheck"]
 
 ENTRYPOINT ["/server"]
