@@ -10,8 +10,11 @@ import (
 	"testing"
 	"time"
 
+	database "github.com/KayraBulbul/Overworld-Atlas/api/internal/database/generated"
 	"github.com/KayraBulbul/Overworld-Atlas/api/internal/minecraft"
 	"github.com/go-chi/cors"
+	"github.com/jackc/pgx/v5"
+	"github.com/pashagolub/pgxmock/v4"
 )
 
 func TestHealthRoute(t *testing.T) {
@@ -315,5 +318,86 @@ func TestServerStatusRoute(t *testing.T) {
 			recorder.Code,
 			http.StatusOK,
 		)
+	}
+}
+
+func TestPhase3PublicRoutesWirePathParamsAndCORS(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	query := func(ctx context.Context, address string) (minecraft.Status, error) {
+		return minecraft.Status{}, nil
+	}
+	cache := minecraft.NewCache(time.Minute, query)
+
+	db, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatalf("create pgx mock: %v", err)
+	}
+	defer func() {
+		if err := db.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet database expectations: %v", err)
+		}
+	}()
+
+	const allowedOrigin = "http://localhost:5173"
+	router := newRouter(
+		logger,
+		cors.Options{
+			AllowedOrigins:   []string{allowedOrigin},
+			AllowedMethods:   []string{http.MethodGet, http.MethodOptions},
+			AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
+			AllowCredentials: true,
+			MaxAge:           300,
+		},
+		cache,
+		"localhost:25565",
+		database.New(db),
+	)
+
+	routes := []struct {
+		name     string
+		path     string
+		sqlMatch string
+		arg      string
+		wantCode int
+	}{
+		{
+			name:     "player by username route",
+			path:     "/api/v1/players/MagicGN",
+			sqlMatch: "FROM players",
+			arg:      "MagicGN",
+			wantCode: http.StatusNotFound,
+		},
+		{
+			name:     "story by slug route",
+			path:     "/api/v1/stories/missing-story",
+			sqlMatch: "FROM stories AS s",
+			arg:      "missing-story",
+			wantCode: http.StatusNotFound,
+		},
+		{
+			name:     "event by slug route",
+			path:     "/api/v1/events/missing-event",
+			sqlMatch: "FROM events AS e",
+			arg:      "missing-event",
+			wantCode: http.StatusNotFound,
+		},
+	}
+
+	for _, tc := range routes {
+		t.Run(tc.name, func(t *testing.T) {
+			db.ExpectQuery(tc.sqlMatch).WithArgs(tc.arg).WillReturnError(pgx.ErrNoRows)
+
+			request := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			request.Header.Set("Origin", allowedOrigin)
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != tc.wantCode {
+				t.Fatalf("status code = %d, want %d", recorder.Code, tc.wantCode)
+			}
+			if got := recorder.Header().Get("Access-Control-Allow-Origin"); got != allowedOrigin {
+				t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, allowedOrigin)
+			}
+		})
 	}
 }

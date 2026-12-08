@@ -28,6 +28,14 @@ FROM players`
 	getPlayerByUsernameSQL = `SELECT player_id, minecraft_id, username, created_at, updated_at
 FROM players
 WHERE username = $1`
+	searchPageOfPlayersSQL = `SELECT player_id, minecraft_id, username, created_at, updated_at
+FROM players
+WHERE strpos(LOWER(username::text), LOWER($3::text)) > 0
+ORDER BY username ASC
+LIMIT $1 OFFSET $2`
+	getSearchPlayerCountSQL = `SELECT COUNT(*)
+FROM players
+WHERE strpos(LOWER(username::text), LOWER($1::text)) > 0`
 )
 
 type playersPageResponse struct {
@@ -541,5 +549,46 @@ func TestGetPlayerByUsernameHandlerHandlesDatabaseFailure(t *testing.T) {
 	}
 	if body.Error.Message != "error getting player from database" {
 		t.Errorf("error.message = %q, want generic database message", body.Error.Message)
+	}
+}
+
+func TestGetPlayersPageHandlerSupportsCaseInsensitiveSearch(t *testing.T) {
+	handler, db := newPlayerHandlerTestDouble(t)
+	now := time.Date(2026, time.August, 13, 12, 0, 0, 0, time.UTC)
+
+	db.ExpectQuery(regexp.QuoteMeta(searchPageOfPlayersSQL)).
+		WithArgs(int32(12), int32(0), "magic").
+		WillReturnRows(pgxmock.NewRows([]string{
+			"player_id",
+			"minecraft_id",
+			"username",
+			"created_at",
+			"updated_at",
+		}).AddRow(
+			"11111111-1111-1111-1111-111111111111",
+			"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+			"MagicGN",
+			now,
+			now,
+		)).
+		RowsWillBeClosed()
+	db.ExpectQuery(regexp.QuoteMeta(getSearchPlayerCountSQL)).
+		WithArgs("magic").
+		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(1)))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/players?search=%20magic%20", nil)
+	recorder := httptest.NewRecorder()
+	handler.GetPlayersPageHandler(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status code = %d, want %d", recorder.Code, http.StatusOK)
+	}
+
+	body := decodePlayersPageResponse(t, recorder)
+	if len(body.Players) != 1 || body.Players[0].Username != "MagicGN" {
+		t.Fatalf("unexpected search players: %+v", body.Players)
+	}
+	if body.TotalItems != 1 || body.TotalPages != 1 {
+		t.Errorf("unexpected pagination: %+v", body)
 	}
 }

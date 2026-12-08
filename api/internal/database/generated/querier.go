@@ -12,20 +12,22 @@ import (
 
 type Querier interface {
 	GetEventBySlug(ctx context.Context, slug string) (GetEventBySlugRow, error)
-	GetLatestUpcomingEvent(ctx context.Context, startDate pgtype.Timestamptz) (GetLatestUpcomingEventRow, error)
-	GetOngoingCount(ctx context.Context, startDate pgtype.Timestamptz) (int64, error)
+	GetLatestUpcomingEvent(ctx context.Context, now pgtype.Timestamptz) (GetLatestUpcomingEventRow, error)
+	GetOngoingCount(ctx context.Context, now pgtype.Timestamptz) (int64, error)
 	GetPageOfOngoingEvents(ctx context.Context, arg GetPageOfOngoingEventsParams) ([]GetPageOfOngoingEventsRow, error)
 	GetPageOfPastEvents(ctx context.Context, arg GetPageOfPastEventsParams) ([]GetPageOfPastEventsRow, error)
 	GetPageOfPlayers(ctx context.Context, arg GetPageOfPlayersParams) ([]Player, error)
 	GetPageOfStories(ctx context.Context, arg GetPageOfStoriesParams) ([]GetPageOfStoriesRow, error)
 	GetPageOfUpcomingEvents(ctx context.Context, arg GetPageOfUpcomingEventsParams) ([]GetPageOfUpcomingEventsRow, error)
-	GetPastCount(ctx context.Context, endDate pgtype.Timestamptz) (int64, error)
+	GetPastCount(ctx context.Context, now pgtype.Timestamptz) (int64, error)
 	GetPlayerByUsername(ctx context.Context, username string) (Player, error)
 	GetPlayerCount(ctx context.Context) (int64, error)
 	GetPublishedStoryCount(ctx context.Context) (int64, error)
+	GetSearchPlayerCount(ctx context.Context, search string) (int64, error)
 	GetStoryBySlug(ctx context.Context, slug string) (GetStoryBySlugRow, error)
 	GetTopThreeStories(ctx context.Context) ([]GetTopThreeStoriesRow, error)
-	GetUpcomingCount(ctx context.Context, startDate pgtype.Timestamptz) (int64, error)
+	GetUpcomingCount(ctx context.Context, now pgtype.Timestamptz) (int64, error)
+	SearchPageOfPlayers(ctx context.Context, arg SearchPageOfPlayersParams) ([]Player, error)
 }
 
 var _ Querier = (*Queries)(nil)

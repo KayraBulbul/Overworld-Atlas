@@ -49,18 +49,19 @@ func main() {
 
 	cfg := config.GetConfig()
 
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	startupCtx, cancelStartup := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelStartup()
+
+	pool, err := pgxpool.New(startupCtx, cfg.DatabaseURL)
 	if err != nil {
 		logger.Error("error connecting to database", "error", err)
-		return
+		os.Exit(1)
 	}
 	defer pool.Close()
 
-	err = pool.Ping(ctx)
-	if err != nil {
+	if err := pool.Ping(startupCtx); err != nil {
 		logger.Error("error pinging database", "error", err)
-		return
+		os.Exit(1)
 	}
 	dbQueries := database.New(pool)
 

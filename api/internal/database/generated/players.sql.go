@@ -77,3 +77,56 @@ func (q *Queries) GetPlayerCount(ctx context.Context) (int64, error) {
 	err := row.Scan(&count)
 	return count, err
 }
+
+const getSearchPlayerCount = `-- name: GetSearchPlayerCount :one
+SELECT COUNT(*)
+FROM players
+WHERE strpos(LOWER(username::text), LOWER($1::text)) > 0
+`
+
+func (q *Queries) GetSearchPlayerCount(ctx context.Context, search string) (int64, error) {
+	row := q.db.QueryRow(ctx, getSearchPlayerCount, search)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const searchPageOfPlayers = `-- name: SearchPageOfPlayers :many
+SELECT player_id, minecraft_id, username, created_at, updated_at
+FROM players
+WHERE strpos(LOWER(username::text), LOWER($3::text)) > 0
+ORDER BY username ASC
+LIMIT $1 OFFSET $2
+`
+
+type SearchPageOfPlayersParams struct {
+	Limit  int32  `json:"limit"`
+	Offset int32  `json:"offset"`
+	Search string `json:"search"`
+}
+
+func (q *Queries) SearchPageOfPlayers(ctx context.Context, arg SearchPageOfPlayersParams) ([]Player, error) {
+	rows, err := q.db.Query(ctx, searchPageOfPlayers, arg.Limit, arg.Offset, arg.Search)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Player
+	for rows.Next() {
+		var i Player
+		if err := rows.Scan(
+			&i.PlayerID,
+			&i.MinecraftID,
+			&i.Username,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

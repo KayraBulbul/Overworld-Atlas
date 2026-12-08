@@ -12,11 +12,14 @@ import (
 )
 
 const getPageOfStories = `-- name: GetPageOfStories :many
-SELECT story_id, author_id, title, body, excerpt, slug, s.created_at, s.updated_at, is_published, published_at, player_id, minecraft_id, username, p.created_at, p.updated_at
+SELECT
+  s.story_id, s.author_id, s.title, s.body, s.excerpt, s.slug, s.created_at, s.updated_at, s.is_published, s.published_at,
+  p.minecraft_id,
+  p.username
 FROM stories AS s
 JOIN players AS p
   ON s.author_id = p.player_id
-WHERE s.slug IS NOT NULL AND s.is_published = TRUE
+WHERE s.is_published = TRUE
 ORDER BY s.published_at DESC, s.title ASC, s.slug ASC
 LIMIT $1 OFFSET $2
 `
@@ -37,11 +40,8 @@ type GetPageOfStoriesRow struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 	IsPublished bool               `json:"is_published"`
 	PublishedAt pgtype.Timestamptz `json:"published_at"`
-	PlayerID    pgtype.UUID        `json:"player_id"`
 	MinecraftID pgtype.UUID        `json:"minecraft_id"`
 	Username    string             `json:"username"`
-	CreatedAt_2 pgtype.Timestamptz `json:"created_at_2"`
-	UpdatedAt_2 pgtype.Timestamptz `json:"updated_at_2"`
 }
 
 func (q *Queries) GetPageOfStories(ctx context.Context, arg GetPageOfStoriesParams) ([]GetPageOfStoriesRow, error) {
@@ -64,11 +64,8 @@ func (q *Queries) GetPageOfStories(ctx context.Context, arg GetPageOfStoriesPara
 			&i.UpdatedAt,
 			&i.IsPublished,
 			&i.PublishedAt,
-			&i.PlayerID,
 			&i.MinecraftID,
 			&i.Username,
-			&i.CreatedAt_2,
-			&i.UpdatedAt_2,
 		); err != nil {
 			return nil, err
 		}
@@ -94,7 +91,10 @@ func (q *Queries) GetPublishedStoryCount(ctx context.Context) (int64, error) {
 }
 
 const getStoryBySlug = `-- name: GetStoryBySlug :one
-SELECT story_id, author_id, title, body, excerpt, slug, s.created_at, s.updated_at, is_published, published_at, player_id, minecraft_id, username, p.created_at, p.updated_at
+SELECT
+  s.story_id, s.author_id, s.title, s.body, s.excerpt, s.slug, s.created_at, s.updated_at, s.is_published, s.published_at,
+  p.minecraft_id,
+  p.username
 FROM stories AS s
 JOIN players AS p
   ON s.author_id = p.player_id
@@ -112,11 +112,8 @@ type GetStoryBySlugRow struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 	IsPublished bool               `json:"is_published"`
 	PublishedAt pgtype.Timestamptz `json:"published_at"`
-	PlayerID    pgtype.UUID        `json:"player_id"`
 	MinecraftID pgtype.UUID        `json:"minecraft_id"`
 	Username    string             `json:"username"`
-	CreatedAt_2 pgtype.Timestamptz `json:"created_at_2"`
-	UpdatedAt_2 pgtype.Timestamptz `json:"updated_at_2"`
 }
 
 func (q *Queries) GetStoryBySlug(ctx context.Context, slug string) (GetStoryBySlugRow, error) {
@@ -133,17 +130,17 @@ func (q *Queries) GetStoryBySlug(ctx context.Context, slug string) (GetStoryBySl
 		&i.UpdatedAt,
 		&i.IsPublished,
 		&i.PublishedAt,
-		&i.PlayerID,
 		&i.MinecraftID,
 		&i.Username,
-		&i.CreatedAt_2,
-		&i.UpdatedAt_2,
 	)
 	return i, err
 }
 
 const getTopThreeStories = `-- name: GetTopThreeStories :many
-SELECT story_id, author_id, title, body, excerpt, slug, s.created_at, s.updated_at, is_published, published_at, player_id, minecraft_id, username, p.created_at, p.updated_at
+SELECT
+  s.story_id, s.author_id, s.title, s.body, s.excerpt, s.slug, s.created_at, s.updated_at, s.is_published, s.published_at,
+  p.minecraft_id,
+  p.username
 FROM stories AS s
 JOIN players AS p
   ON s.author_id = p.player_id
@@ -163,11 +160,8 @@ type GetTopThreeStoriesRow struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 	IsPublished bool               `json:"is_published"`
 	PublishedAt pgtype.Timestamptz `json:"published_at"`
-	PlayerID    pgtype.UUID        `json:"player_id"`
 	MinecraftID pgtype.UUID        `json:"minecraft_id"`
 	Username    string             `json:"username"`
-	CreatedAt_2 pgtype.Timestamptz `json:"created_at_2"`
-	UpdatedAt_2 pgtype.Timestamptz `json:"updated_at_2"`
 }
 
 func (q *Queries) GetTopThreeStories(ctx context.Context) ([]GetTopThreeStoriesRow, error) {
@@ -190,11 +184,8 @@ func (q *Queries) GetTopThreeStories(ctx context.Context) ([]GetTopThreeStoriesR
 			&i.UpdatedAt,
 			&i.IsPublished,
 			&i.PublishedAt,
-			&i.PlayerID,
 			&i.MinecraftID,
 			&i.Username,
-			&i.CreatedAt_2,
-			&i.UpdatedAt_2,
 		); err != nil {
 			return nil, err
 		}
