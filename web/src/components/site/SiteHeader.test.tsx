@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
+import brandLogo from '../../assets/branding/overworld-atlas-logo.webp'
 import { AccessPreviewProvider } from '../../features/access/AccessPreviewProvider'
 import { ThemeProvider } from '../../features/theme/ThemeProvider'
 import { SiteHeader } from './SiteHeader'
@@ -20,7 +21,7 @@ describe('SiteHeader', () => {
 
     expect(
       screen.getByRole('img', { name: 'Overworld Atlas' }),
-    ).toHaveAttribute('src', '/images/branding/overworld-atlas-logo.png')
+    ).toHaveAttribute('src', brandLogo)
 
     const destinations = [
       { label: 'Home', href: '/' },

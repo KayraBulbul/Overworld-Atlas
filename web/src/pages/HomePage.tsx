@@ -1,4 +1,4 @@
-import { tw } from '../styles/tailwindStyles'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
   formatEventShortDate,
@@ -6,6 +6,7 @@ import {
   formatStoryDate,
 } from '../api/dateTime'
 import { ContentState } from '../components/content/ContentState'
+import { MapPreview } from '../components/content/MapPreview'
 import { CopyServerAddressButton } from '../components/server/CopyServerAddressButton'
 import { screenshots, siteContent } from '../content/siteContent'
 import { useAccessPreview } from '../features/access/accessContext'
@@ -13,9 +14,10 @@ import { useEvents } from '../features/events/useEvents'
 import { PlayerHead } from '../features/server-status/PlayerHead'
 import { getServerStatusPresentation } from '../features/server-status/serverStatusPresentation'
 import { useServerStatus } from '../features/server-status/useServerStatus'
-import { useStories } from '../features/stories/useStories'
+import { prefetchStory, useStories } from '../features/stories/useStories'
 
 export function HomePage() {
+  const queryClient = useQueryClient()
   const { openJoinPreview } = useAccessPreview()
   const statusQuery = useServerStatus()
   const storiesQuery = useStories({ page: 1, pageSize: 3 })
@@ -29,25 +31,25 @@ export function HomePage() {
     statusQuery.data,
     statusQuery.isPending
       ? 'loading'
-      : statusQuery.isError
+      : statusQuery.isError && !statusQuery.data
         ? 'error'
         : 'success',
   )
   const onlinePlayers = status.confirmedPlayers.slice(0, 4)
-  const recentStories = storiesQuery.data?.stories.slice(0, 3) ?? []
+  const recentStories = storiesQuery.data?.stories ?? []
   const featuredEvent = nextEventQuery.data?.events[0] ?? null
 
   return (
     <div>
       <section
-        className={tw('home-hero page-shell')}
+        className="home-hero page-shell"
         id="home"
         aria-labelledby="home-title"
       >
-        <div className={tw('hero-copy')}>
-          <p className={tw('eyebrow')}>
+        <div className="hero-copy">
+          <p className="eyebrow">
             <span
-              className={tw('status-pip')}
+              className="status-pip"
               data-state={status.tone}
               aria-hidden="true"
             />
@@ -56,11 +58,11 @@ export function HomePage() {
           <h1 id="home-title">
             A world shaped by <em>the people who play it.</em>
           </h1>
-          <p className={tw('hero-intro')}>{siteContent.server.description}</p>
-          <div className={tw('hero-actions')}>
+          <p className="hero-intro">{siteContent.server.description}</p>
+          <div className="hero-actions">
             <CopyServerAddressButton address={siteContent.server.address} />
             <button
-              className={tw('button-secondary')}
+              className="button-secondary"
               type="button"
               onClick={openJoinPreview}
             >
@@ -68,31 +70,37 @@ export function HomePage() {
             </button>
           </div>
           {status.statusDetail ? (
-            <p className={tw('server-status-detail')}>{status.statusDetail}</p>
+            <p className="server-status-detail">{status.statusDetail}</p>
           ) : null}
         </div>
 
         <div
-          className={tw('hero-settlement')}
+          className="hero-settlement"
           aria-labelledby="featured-settlement-title"
         >
-          <div className={tw('settlement-visual')}>
+          <div className="settlement-visual">
             <img
-              className={tw('settlement-image')}
+              className="settlement-image"
               src={siteContent.settlement.imageSrc}
+              srcSet={siteContent.settlement.imageSrcSet}
+              sizes={siteContent.settlement.imageSizes}
+              width={siteContent.settlement.imageWidth}
+              height={siteContent.settlement.imageHeight}
+              fetchPriority="high"
+              decoding="async"
               alt={siteContent.settlement.imageAlt}
             />
             <span
-              className={tw('settlement-corner corner-left')}
+              className="settlement-corner corner-left"
               aria-hidden="true"
             />
             <span
-              className={tw('settlement-corner corner-right')}
+              className="settlement-corner corner-right"
               aria-hidden="true"
             />
           </div>
-          <div className={tw('settlement-copy')}>
-            <p className={tw('eyebrow')}>Featured settlement</p>
+          <div className="settlement-copy">
+            <p className="eyebrow">Featured settlement</p>
             <div>
               <h2 id="featured-settlement-title">
                 {siteContent.settlement.name}
@@ -100,7 +108,7 @@ export function HomePage() {
               <span>{siteContent.settlement.coordinates}</span>
             </div>
           </div>
-          <div className={tw('settlement-frame-note')}>
+          <div className="settlement-frame-note">
             <span>{siteContent.settlement.description}</span>
             <strong>{siteContent.settlement.dimension}</strong>
           </div>
@@ -108,21 +116,21 @@ export function HomePage() {
       </section>
 
       <section
-        className={tw('home-section players-section')}
+        className="home-section players-section"
         aria-labelledby="players-title"
       >
-        <div className={tw('page-shell')}>
-          <div className={tw('players-strip-heading')} id="players">
+        <div className="page-shell">
+          <div className="players-strip-heading" id="players">
             <p>Live from the server</p>
             <h2 id="players-title">{status.playerHeading}</h2>
           </div>
           <div
-            className={tw('player-preview-grid')}
+            className="player-preview-grid"
             aria-busy={statusQuery.isPending ? true : undefined}
           >
             {onlinePlayers.map((player) => (
               <article
-                className={tw('player-preview')}
+                className="player-preview"
                 data-testid="player-preview"
                 key={player.username}
               >
@@ -134,22 +142,17 @@ export function HomePage() {
               </article>
             ))}
             {onlinePlayers.length === 0 ? (
-              <p className={tw('player-status-message')}>
-                {status.playerMessage}
-              </p>
+              <p className="player-status-message">{status.playerMessage}</p>
             ) : null}
           </div>
-          <Link className={tw('players-strip-link')} to="/players">
+          <Link className="players-strip-link" to="/players">
             View player directory <span aria-hidden="true">-&gt;</span>
           </Link>
         </div>
       </section>
 
-      <section
-        className={tw('home-section map-section')}
-        aria-labelledby="map-title"
-      >
-        <div className={tw('page-shell')}>
+      <section className="home-section map-section" aria-labelledby="map-title">
+        <div className="page-shell">
           <SectionHeading
             eyebrow="World survey"
             title="Explore the known world"
@@ -157,37 +160,20 @@ export function HomePage() {
             titleId="map-title"
             anchorId="map"
           />
-          <div className={tw('map-window')}>
-            <div className={tw('map-window-toolbar')}>
-              <span className={tw('map-window-title')}>
+          <div className="map-window">
+            <div className="map-window-toolbar">
+              <span className="map-window-title">
                 <span aria-hidden="true" />
                 Overworld Atlas world map
               </span>
-              <div className={tw('map-window-controls')} aria-hidden="true">
+              <div className="map-window-controls" aria-hidden="true">
                 <span>-</span>
                 <span>o</span>
                 <span>+</span>
               </div>
             </div>
-            <div
-              className={tw('map-preview')}
-              role="img"
-              aria-label="Stylised placeholder map with rivers, routes, and settlement markers"
-            >
-              <div className={tw('map-contours')} aria-hidden="true" />
-              <span className={tw('map-river')} aria-hidden="true" />
-              <span className={tw('map-road road-north')} aria-hidden="true" />
-              <span className={tw('map-road road-south')} aria-hidden="true" />
-              <span className={tw('map-place place-main')}>
-                Main settlement
-              </span>
-              <span className={tw('map-place place-quarry')}>Old quarry</span>
-              <span className={tw('map-place place-harbour')}>
-                Western harbour
-              </span>
-              <span className={tw('map-scale')}>Preview map / Not live</span>
-            </div>
-            <div className={tw('map-window-footer')}>
+            <MapPreview ariaLabel="Stylised placeholder map with rivers, routes, and settlement markers" />
+            <div className="map-window-footer">
               <span>Static atlas preview / Not live</span>
               <Link to="/map">
                 Explore the full world <span aria-hidden="true">-&gt;</span>
@@ -197,15 +183,15 @@ export function HomePage() {
         </div>
       </section>
 
-      <div className={tw('community-section')}>
-        <div className={tw('page-shell community-grid')}>
+      <div className="community-section">
+        <div className="page-shell community-grid">
           <section
-            className={tw('home-section stories-section')}
+            className="home-section stories-section"
             aria-labelledby="stories-title"
           >
-            <div className={tw('story-ledger-heading')} id="stories">
+            <div className="story-ledger-heading" id="stories">
               <div>
-                <p className={tw('eyebrow')}>From the archive</p>
+                <p className="eyebrow">From the archive</p>
                 <h2 id="stories-title">Recent stories</h2>
               </div>
               <Link to="/stories">
@@ -213,14 +199,14 @@ export function HomePage() {
               </Link>
             </div>
             <div
-              className={tw('story-ledger')}
+              className="story-ledger"
               aria-busy={storiesQuery.isPending ? true : undefined}
             >
               {storiesQuery.isPending ? (
-                <p className={tw('home-feed-empty')}>
+                <p className="home-feed-empty">
                   Loading recent stories from the archive...
                 </p>
-              ) : storiesQuery.isError ? (
+              ) : storiesQuery.isError && !storiesQuery.data ? (
                 <ContentState
                   kind="error"
                   title="Stories unavailable"
@@ -229,41 +215,41 @@ export function HomePage() {
                   onAction={() => void storiesQuery.refetch()}
                 />
               ) : recentStories.length === 0 ? (
-                <p className={tw('home-feed-empty')}>
+                <p className="home-feed-empty">
                   No stories have been published yet.
                 </p>
               ) : (
                 recentStories.map((story, index) => (
                   <article
-                    className={tw('story-ledger-entry')}
+                    className="story-ledger-entry"
                     data-testid="home-story-entry"
                     key={story.slug}
                   >
-                    <span className={tw('story-number')}>
+                    <span className="story-number">
                       {String(index + 1).padStart(2, '0')}
                     </span>
                     <div>
-                      <p className={tw('story-meta')}>
+                      <p className="story-meta">
                         Archive entry /{' '}
-                        {story.publishedAt ? (
-                          <time dateTime={story.publishedAt}>
-                            {formatStoryDate(story.publishedAt)}
-                          </time>
-                        ) : (
-                          <span>{formatStoryDate(story.publishedAt)}</span>
-                        )}
+                        <time dateTime={story.publishedAt ?? undefined}>
+                          {formatStoryDate(story.publishedAt)}
+                        </time>
                       </p>
                       <h3>
                         <Link
-                          className={tw('editorial-heading-link')}
+                          className="editorial-heading-link"
                           to={`/stories/${encodeURIComponent(story.slug)}`}
+                          onMouseEnter={() =>
+                            prefetchStory(queryClient, story.slug)
+                          }
+                          onFocus={() => prefetchStory(queryClient, story.slug)}
                         >
                           {story.title}
                         </Link>
                       </h3>
                       <p>{story.excerpt}</p>
                     </div>
-                    <p className={tw('story-author')}>
+                    <p className="story-author">
                       <span aria-hidden="true">
                         {story.author.username.charAt(0)}
                       </span>
@@ -276,33 +262,33 @@ export function HomePage() {
           </section>
 
           <section
-            className={tw('home-section events-section')}
+            className="home-section events-section"
             aria-labelledby="events-title"
           >
-            <article className={tw('featured-event')} id="events">
+            <article className="featured-event" id="events">
               <div
-                className={tw('featured-event-inner')}
+                className="featured-event-inner"
                 aria-busy={nextEventQuery.isPending ? true : undefined}
               >
-                <p className={tw('eyebrow')}>Next on the calendar</p>
+                <p className="eyebrow">Next on the calendar</p>
                 {nextEventQuery.isPending ? (
                   <>
                     <h2 id="events-title">Checking the calendar</h2>
-                    <p className={tw('featured-event-description')}>
+                    <p className="featured-event-description">
                       Loading the next scheduled community event...
                     </p>
-                    <Link className={tw('featured-event-link')} to="/events">
+                    <Link className="featured-event-link" to="/events">
                       View event calendar
                     </Link>
                   </>
-                ) : nextEventQuery.isError ? (
+                ) : nextEventQuery.isError && !nextEventQuery.data ? (
                   <>
                     <h2 id="events-title">Calendar unavailable</h2>
-                    <p className={tw('featured-event-description')}>
+                    <p className="featured-event-description">
                       We could not load upcoming events right now.
                     </p>
                     <button
-                      className={tw('content-state-action')}
+                      className="content-state-action"
                       type="button"
                       onClick={() => void nextEventQuery.refetch()}
                     >
@@ -313,7 +299,7 @@ export function HomePage() {
                   <>
                     <h2 id="events-title">{featuredEvent.title}</h2>
                     <time
-                      className={tw('featured-event-date')}
+                      className="featured-event-date"
                       dateTime={featuredEvent.startDate}
                     >
                       <strong>
@@ -326,17 +312,17 @@ export function HomePage() {
                         )}
                       </span>
                     </time>
-                    <p className={tw('featured-event-description')}>
+                    <p className="featured-event-description">
                       {featuredEvent.description}
                     </p>
-                    <p className={tw('featured-event-organiser')}>
+                    <p className="featured-event-organiser">
                       <span aria-hidden="true">
                         {featuredEvent.organiser.username.charAt(0)}
                       </span>
                       Organised by {featuredEvent.organiser.username}
                     </p>
                     <Link
-                      className={tw('featured-event-link')}
+                      className="featured-event-link"
                       to={`/events/${encodeURIComponent(featuredEvent.slug)}`}
                     >
                       View event details
@@ -345,10 +331,10 @@ export function HomePage() {
                 ) : (
                   <>
                     <h2 id="events-title">No upcoming events</h2>
-                    <p className={tw('featured-event-description')}>
+                    <p className="featured-event-description">
                       Nothing is currently scheduled on the community calendar.
                     </p>
-                    <Link className={tw('featured-event-link')} to="/events">
+                    <Link className="featured-event-link" to="/events">
                       Browse the archive
                     </Link>
                   </>
@@ -360,10 +346,10 @@ export function HomePage() {
       </div>
 
       <section
-        className={tw('home-section screenshots-section')}
+        className="home-section screenshots-section"
         aria-labelledby="screenshots-title"
       >
-        <div className={tw('page-shell')}>
+        <div className="page-shell">
           <SectionHeading
             eyebrow="From the archive"
             title="Recent screenshots"
@@ -373,11 +359,11 @@ export function HomePage() {
             titleId="screenshots-title"
             anchorId="screenshots"
           />
-          <div className={tw('screenshot-preview-grid')}>
+          <div className="screenshot-preview-grid">
             {screenshots.slice(0, 4).map((screenshot) => (
-              <article className={tw('screenshot-preview')} key={screenshot.id}>
+              <article className="screenshot-preview" key={screenshot.id}>
                 <div
-                  className={tw('screenshot-artwork')}
+                  className="screenshot-artwork"
                   data-tone={screenshot.tone}
                   role="img"
                   aria-label={screenshot.alt}
@@ -420,14 +406,14 @@ function SectionHeading({
   anchorId,
 }: SectionHeadingProps) {
   return (
-    <div className={tw('section-heading')} id={anchorId}>
+    <div className="section-heading" id={anchorId}>
       <div>
-        <p className={tw('eyebrow')}>{eyebrow}</p>
+        <p className="eyebrow">{eyebrow}</p>
         <h2 id={titleId}>{title}</h2>
       </div>
       <p>{description}</p>
       {linkTo && linkLabel ? (
-        <Link className={tw('section-link')} to={linkTo}>
+        <Link className="section-link" to={linkTo}>
           {linkLabel}
           <span aria-hidden="true">-&gt;</span>
         </Link>

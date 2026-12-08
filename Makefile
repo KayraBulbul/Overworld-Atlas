@@ -1,4 +1,4 @@
-.PHONY: install web api db-up db-down check frontend-check backend-check
+.PHONY: install web api db-up db-down migrate generate check frontend-check backend-check
 
 install:
 	npm --prefix web install
@@ -14,6 +14,12 @@ db-up:
 
 db-down:
 	docker compose down
+
+migrate:
+	goose -dir api/internal/database/migrations postgres "$${DATABASE_URL}" up
+
+generate:
+	cd api && sqlc generate
 
 check: frontend-check backend-check
 
@@ -31,5 +37,5 @@ backend-check:
 		exit 1; \
 	fi
 	go -C api vet ./...
-	go -C api test ./...
+	go -C api test -race ./...
 	go -C api build -o /tmp/overworld-atlas-server ./cmd/server

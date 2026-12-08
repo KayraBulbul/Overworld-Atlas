@@ -1,4 +1,3 @@
-import { tw } from '../../styles/tailwindStyles'
 import { Link } from 'react-router-dom'
 
 type PageMastheadProps = {
@@ -17,18 +16,18 @@ export function PageMasthead({
   note,
 }: PageMastheadProps) {
   return (
-    <header className={tw('page-masthead page-shell')}>
-      <div className={tw('page-index')} aria-hidden="true">
+    <header className="page-masthead page-shell">
+      <div className="page-index" aria-hidden="true">
         {index}
       </div>
       <div>
-        <p className={tw('eyebrow')}>{eyebrow}</p>
+        <p className="eyebrow">{eyebrow}</p>
         <h1>{title}</h1>
       </div>
-      <div className={tw('masthead-summary')}>
+      <div className="masthead-summary">
         <p>{description}</p>
-        <p className={tw('preview-note')}>{note}</p>
-        <Link className={tw('text-link')} to="/">
+        <p className="preview-note">{note}</p>
+        <Link className="text-link" to="/">
           Return to the homepage
         </Link>
       </div>

@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { siteContent } from '../content/siteContent'
 import { AccessPreviewProvider } from '../features/access/AccessPreviewProvider'
 import { renderWithQueryClient } from '../test/renderWithQueryClient'
 import { onlineStatusPayload } from '../test/serverStatusFixtures'
@@ -17,28 +18,28 @@ const storiesFixture = {
       title: 'The Bridge Beneath the Fog',
       excerpt: 'Three rebuilds and two missing shulker boxes.',
       author: {
-        minecraft_id: '00000000-0000-0000-0000-000000000010',
+        minecraftId: '00000000-0000-0000-0000-000000000010',
         username: 'StoneLark',
       },
-      published_at: '2026-07-24T02:00:00Z',
+      publishedAt: '2026-07-24T02:00:00Z',
     },
     {
       slug: 'north-road-name',
       title: 'How the North Road Got Its Name',
       excerpt: 'An expedition log beyond the spruce line.',
       author: {
-        minecraft_id: '00000000-0000-0000-0000-000000000011',
+        minecraftId: '00000000-0000-0000-0000-000000000011',
         username: 'MossByte',
       },
-      published_at: '2026-07-12T02:00:00Z',
+      publishedAt: '2026-07-12T02:00:00Z',
     },
   ],
   page: 1,
-  page_size: 3,
-  total_items: 2,
-  total_pages: 1,
-  has_previous: false,
-  has_next: false,
+  pageSize: 3,
+  totalItems: 2,
+  totalPages: 1,
+  hasPrevious: false,
+  hasNext: false,
 }
 
 const upcomingEventFixture = {
@@ -49,21 +50,21 @@ const upcomingEventFixture = {
       title: 'End City Expedition',
       description: 'Restock rockets and bring spare gear.',
       organiser: {
-        minecraft_id: '00000000-0000-0000-0000-000000000011',
+        minecraftId: '00000000-0000-0000-0000-000000000011',
         username: 'MossByte',
       },
-      start_date: '2026-08-08T09:00:00Z',
-      end_date: null,
-      published_at: '2026-08-01T00:00:00Z',
+      startDate: '2026-08-08T09:00:00Z',
+      endDate: null,
+      publishedAt: '2026-08-01T00:00:00Z',
       status: 'upcoming',
     },
   ],
   page: 1,
-  page_size: 1,
-  total_items: 1,
-  total_pages: 1,
-  has_previous: false,
-  has_next: false,
+  pageSize: 1,
+  totalItems: 1,
+  totalPages: 1,
+  hasPrevious: false,
+  hasNext: false,
 }
 
 function mockHomeApi({
@@ -126,11 +127,14 @@ describe('HomePage', () => {
         .getByRole('heading', { name: 'Overworld Atlas Mountain' })
         .closest('.home-hero'),
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole('img', {
-        name: /a path through overworld atlas mountain/i,
-      }),
-    ).toHaveAttribute('src', '/images/settlements/featured_settlement.webp')
+    const heroImage = screen.getByRole('img', {
+      name: /a path through overworld atlas mountain/i,
+    })
+    expect(heroImage).toHaveAttribute('src', siteContent.settlement.imageSrc)
+    expect(heroImage).toHaveAttribute(
+      'srcset',
+      siteContent.settlement.imageSrcSet,
+    )
     expect(screen.getByText('-1129, 119, 1030')).toBeInTheDocument()
     expect(screen.getByText('The promised land')).toBeInTheDocument()
     expect(await screen.findAllByTestId('player-preview')).toHaveLength(4)
@@ -175,21 +179,21 @@ describe('HomePage', () => {
       storiesPayload: {
         stories: [],
         page: 1,
-        page_size: 3,
-        total_items: 0,
-        total_pages: 0,
-        has_previous: false,
-        has_next: false,
+        pageSize: 3,
+        totalItems: 0,
+        totalPages: 0,
+        hasPrevious: false,
+        hasNext: false,
       },
       eventsPayload: {
         status: 'upcoming',
         events: [],
         page: 1,
-        page_size: 1,
-        total_items: 0,
-        total_pages: 0,
-        has_previous: false,
-        has_next: false,
+        pageSize: 1,
+        totalItems: 0,
+        totalPages: 0,
+        hasPrevious: false,
+        hasNext: false,
       },
     })
 
@@ -213,7 +217,7 @@ describe('HomePage', () => {
     mockHomeApi({
       statusPayload: {
         ...onlineStatusPayload,
-        player_sample_available: false,
+        playerSampleAvailable: false,
         players: [],
       },
     })

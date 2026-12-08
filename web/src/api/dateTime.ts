@@ -13,13 +13,6 @@ const shortDateFormatter = new Intl.DateTimeFormat('en-AU', {
   month: 'short',
 })
 
-const dateKeyFormatter = new Intl.DateTimeFormat('en-AU', {
-  timeZone: melbourneTimeZone,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
-
 const timeFormatter = new Intl.DateTimeFormat('en-AU', {
   timeZone: melbourneTimeZone,
   hour: 'numeric',
@@ -70,7 +63,7 @@ export function formatEventTimeRange(
 
   const end = new Date(endIso)
   const sameDay =
-    dateKeyFormatter.format(start) === dateKeyFormatter.format(end)
+    longDateFormatter.format(start) === longDateFormatter.format(end)
 
   if (sameDay) {
     return `${formatTimePart(timeFormatter, start)} - ${formatTimePart(timeWithZoneFormatter, end)}`

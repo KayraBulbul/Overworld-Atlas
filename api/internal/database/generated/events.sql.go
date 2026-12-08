@@ -11,9 +11,43 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countEvents = `-- name: CountEvents :one
+SELECT COUNT(*)
+FROM events
+WHERE
+  is_published = TRUE
+  AND CASE $1::text
+    WHEN 'upcoming' THEN start_date > $2::timestamptz
+    WHEN 'ongoing' THEN
+      start_date <= $2::timestamptz
+      AND end_date IS NOT NULL
+      AND end_date > $2::timestamptz
+    WHEN 'past' THEN COALESCE(end_date, start_date) <= $2::timestamptz
+    ELSE FALSE
+  END
+`
+
+type CountEventsParams struct {
+	Status string             `json:"status"`
+	Now    pgtype.Timestamptz `json:"now"`
+}
+
+func (q *Queries) CountEvents(ctx context.Context, arg CountEventsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countEvents, arg.Status, arg.Now)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getEventBySlug = `-- name: GetEventBySlug :one
 SELECT
-  e.event_id, e.organiser_id, e.title, e.description, e.slug, e.start_date, e.end_date, e.created_at, e.updated_at, e.is_published, e.published_at,
+  e.slug,
+  e.title,
+  e.description,
+  e.start_date,
+  e.end_date,
+  e.published_at,
+  e.updated_at,
   p.minecraft_id,
   p.username
 FROM events AS e
@@ -23,17 +57,13 @@ WHERE e.slug = $1 AND e.is_published = TRUE
 `
 
 type GetEventBySlugRow struct {
-	EventID     pgtype.UUID        `json:"event_id"`
-	OrganiserID pgtype.UUID        `json:"organiser_id"`
+	Slug        string             `json:"slug"`
 	Title       string             `json:"title"`
 	Description string             `json:"description"`
-	Slug        string             `json:"slug"`
 	StartDate   pgtype.Timestamptz `json:"start_date"`
 	EndDate     pgtype.Timestamptz `json:"end_date"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	IsPublished bool               `json:"is_published"`
 	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 	MinecraftID pgtype.UUID        `json:"minecraft_id"`
 	Username    string             `json:"username"`
 }
@@ -42,93 +72,27 @@ func (q *Queries) GetEventBySlug(ctx context.Context, slug string) (GetEventBySl
 	row := q.db.QueryRow(ctx, getEventBySlug, slug)
 	var i GetEventBySlugRow
 	err := row.Scan(
-		&i.EventID,
-		&i.OrganiserID,
+		&i.Slug,
 		&i.Title,
 		&i.Description,
-		&i.Slug,
 		&i.StartDate,
 		&i.EndDate,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.IsPublished,
 		&i.PublishedAt,
+		&i.UpdatedAt,
 		&i.MinecraftID,
 		&i.Username,
 	)
 	return i, err
 }
 
-const getLatestUpcomingEvent = `-- name: GetLatestUpcomingEvent :one
+const listEventsPage = `-- name: ListEventsPage :many
 SELECT
-  e.event_id, e.organiser_id, e.title, e.description, e.slug, e.start_date, e.end_date, e.created_at, e.updated_at, e.is_published, e.published_at,
-  p.minecraft_id,
-  p.username
-FROM events AS e
-JOIN players AS p
-  ON e.organiser_id = p.player_id
-WHERE e.is_published = TRUE AND e.start_date > $1::timestamptz
-ORDER BY e.start_date ASC, e.title ASC, e.slug ASC
-LIMIT 1
-`
-
-type GetLatestUpcomingEventRow struct {
-	EventID     pgtype.UUID        `json:"event_id"`
-	OrganiserID pgtype.UUID        `json:"organiser_id"`
-	Title       string             `json:"title"`
-	Description string             `json:"description"`
-	Slug        string             `json:"slug"`
-	StartDate   pgtype.Timestamptz `json:"start_date"`
-	EndDate     pgtype.Timestamptz `json:"end_date"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	IsPublished bool               `json:"is_published"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
-	MinecraftID pgtype.UUID        `json:"minecraft_id"`
-	Username    string             `json:"username"`
-}
-
-func (q *Queries) GetLatestUpcomingEvent(ctx context.Context, now pgtype.Timestamptz) (GetLatestUpcomingEventRow, error) {
-	row := q.db.QueryRow(ctx, getLatestUpcomingEvent, now)
-	var i GetLatestUpcomingEventRow
-	err := row.Scan(
-		&i.EventID,
-		&i.OrganiserID,
-		&i.Title,
-		&i.Description,
-		&i.Slug,
-		&i.StartDate,
-		&i.EndDate,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.IsPublished,
-		&i.PublishedAt,
-		&i.MinecraftID,
-		&i.Username,
-	)
-	return i, err
-}
-
-const getOngoingCount = `-- name: GetOngoingCount :one
-SELECT COUNT(*)
-FROM events
-WHERE
-  is_published = TRUE
-  AND start_date <= $1::timestamptz
-  AND end_date IS NOT NULL
-  AND end_date > $1::timestamptz
-`
-
-func (q *Queries) GetOngoingCount(ctx context.Context, now pgtype.Timestamptz) (int64, error) {
-	row := q.db.QueryRow(ctx, getOngoingCount, now)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const getPageOfOngoingEvents = `-- name: GetPageOfOngoingEvents :many
-SELECT
-  e.event_id, e.organiser_id, e.title, e.description, e.slug, e.start_date, e.end_date, e.created_at, e.updated_at, e.is_published, e.published_at,
+  e.slug,
+  e.title,
+  e.description,
+  e.start_date,
+  e.end_date,
+  e.published_at,
   p.minecraft_id,
   p.username
 FROM events AS e
@@ -136,55 +100,63 @@ JOIN players AS p
   ON e.organiser_id = p.player_id
 WHERE
   e.is_published = TRUE
-  AND e.start_date <= $3::timestamptz
-  AND e.end_date IS NOT NULL
-  AND e.end_date > $3::timestamptz
-ORDER BY e.start_date ASC, e.title ASC, e.slug ASC
+  AND CASE $3::text
+    WHEN 'upcoming' THEN e.start_date > $4::timestamptz
+    WHEN 'ongoing' THEN
+      e.start_date <= $4::timestamptz
+      AND e.end_date IS NOT NULL
+      AND e.end_date > $4::timestamptz
+    WHEN 'past' THEN COALESCE(e.end_date, e.start_date) <= $4::timestamptz
+    ELSE FALSE
+  END
+ORDER BY
+  CASE WHEN $3::text = 'past'
+    THEN -EXTRACT(EPOCH FROM COALESCE(e.end_date, e.start_date))
+    ELSE EXTRACT(EPOCH FROM e.start_date)
+  END ASC,
+  e.title ASC,
+  e.slug ASC
 LIMIT $1 OFFSET $2
 `
 
-type GetPageOfOngoingEventsParams struct {
+type ListEventsPageParams struct {
 	Limit  int32              `json:"limit"`
 	Offset int32              `json:"offset"`
+	Status string             `json:"status"`
 	Now    pgtype.Timestamptz `json:"now"`
 }
 
-type GetPageOfOngoingEventsRow struct {
-	EventID     pgtype.UUID        `json:"event_id"`
-	OrganiserID pgtype.UUID        `json:"organiser_id"`
+type ListEventsPageRow struct {
+	Slug        string             `json:"slug"`
 	Title       string             `json:"title"`
 	Description string             `json:"description"`
-	Slug        string             `json:"slug"`
 	StartDate   pgtype.Timestamptz `json:"start_date"`
 	EndDate     pgtype.Timestamptz `json:"end_date"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	IsPublished bool               `json:"is_published"`
 	PublishedAt pgtype.Timestamptz `json:"published_at"`
 	MinecraftID pgtype.UUID        `json:"minecraft_id"`
 	Username    string             `json:"username"`
 }
 
-func (q *Queries) GetPageOfOngoingEvents(ctx context.Context, arg GetPageOfOngoingEventsParams) ([]GetPageOfOngoingEventsRow, error) {
-	rows, err := q.db.Query(ctx, getPageOfOngoingEvents, arg.Limit, arg.Offset, arg.Now)
+func (q *Queries) ListEventsPage(ctx context.Context, arg ListEventsPageParams) ([]ListEventsPageRow, error) {
+	rows, err := q.db.Query(ctx, listEventsPage,
+		arg.Limit,
+		arg.Offset,
+		arg.Status,
+		arg.Now,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []GetPageOfOngoingEventsRow
+	var items []ListEventsPageRow
 	for rows.Next() {
-		var i GetPageOfOngoingEventsRow
+		var i ListEventsPageRow
 		if err := rows.Scan(
-			&i.EventID,
-			&i.OrganiserID,
+			&i.Slug,
 			&i.Title,
 			&i.Description,
-			&i.Slug,
 			&i.StartDate,
 			&i.EndDate,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.IsPublished,
 			&i.PublishedAt,
 			&i.MinecraftID,
 			&i.Username,
@@ -197,172 +169,4 @@ func (q *Queries) GetPageOfOngoingEvents(ctx context.Context, arg GetPageOfOngoi
 		return nil, err
 	}
 	return items, nil
-}
-
-const getPageOfPastEvents = `-- name: GetPageOfPastEvents :many
-SELECT
-  e.event_id, e.organiser_id, e.title, e.description, e.slug, e.start_date, e.end_date, e.created_at, e.updated_at, e.is_published, e.published_at,
-  p.minecraft_id,
-  p.username
-FROM events AS e
-JOIN players AS p
-  ON e.organiser_id = p.player_id
-WHERE
-  e.is_published = TRUE
-  AND COALESCE(e.end_date, e.start_date) <= $3::timestamptz
-ORDER BY COALESCE(e.end_date, e.start_date) DESC, e.title ASC, e.slug ASC
-LIMIT $1 OFFSET $2
-`
-
-type GetPageOfPastEventsParams struct {
-	Limit  int32              `json:"limit"`
-	Offset int32              `json:"offset"`
-	Now    pgtype.Timestamptz `json:"now"`
-}
-
-type GetPageOfPastEventsRow struct {
-	EventID     pgtype.UUID        `json:"event_id"`
-	OrganiserID pgtype.UUID        `json:"organiser_id"`
-	Title       string             `json:"title"`
-	Description string             `json:"description"`
-	Slug        string             `json:"slug"`
-	StartDate   pgtype.Timestamptz `json:"start_date"`
-	EndDate     pgtype.Timestamptz `json:"end_date"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	IsPublished bool               `json:"is_published"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
-	MinecraftID pgtype.UUID        `json:"minecraft_id"`
-	Username    string             `json:"username"`
-}
-
-func (q *Queries) GetPageOfPastEvents(ctx context.Context, arg GetPageOfPastEventsParams) ([]GetPageOfPastEventsRow, error) {
-	rows, err := q.db.Query(ctx, getPageOfPastEvents, arg.Limit, arg.Offset, arg.Now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []GetPageOfPastEventsRow
-	for rows.Next() {
-		var i GetPageOfPastEventsRow
-		if err := rows.Scan(
-			&i.EventID,
-			&i.OrganiserID,
-			&i.Title,
-			&i.Description,
-			&i.Slug,
-			&i.StartDate,
-			&i.EndDate,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.IsPublished,
-			&i.PublishedAt,
-			&i.MinecraftID,
-			&i.Username,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const getPageOfUpcomingEvents = `-- name: GetPageOfUpcomingEvents :many
-SELECT
-  e.event_id, e.organiser_id, e.title, e.description, e.slug, e.start_date, e.end_date, e.created_at, e.updated_at, e.is_published, e.published_at,
-  p.minecraft_id,
-  p.username
-FROM events AS e
-JOIN players AS p
-  ON e.organiser_id = p.player_id
-WHERE e.is_published = TRUE AND e.start_date > $3::timestamptz
-ORDER BY e.start_date ASC, e.title ASC, e.slug ASC
-LIMIT $1 OFFSET $2
-`
-
-type GetPageOfUpcomingEventsParams struct {
-	Limit  int32              `json:"limit"`
-	Offset int32              `json:"offset"`
-	Now    pgtype.Timestamptz `json:"now"`
-}
-
-type GetPageOfUpcomingEventsRow struct {
-	EventID     pgtype.UUID        `json:"event_id"`
-	OrganiserID pgtype.UUID        `json:"organiser_id"`
-	Title       string             `json:"title"`
-	Description string             `json:"description"`
-	Slug        string             `json:"slug"`
-	StartDate   pgtype.Timestamptz `json:"start_date"`
-	EndDate     pgtype.Timestamptz `json:"end_date"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	IsPublished bool               `json:"is_published"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
-	MinecraftID pgtype.UUID        `json:"minecraft_id"`
-	Username    string             `json:"username"`
-}
-
-func (q *Queries) GetPageOfUpcomingEvents(ctx context.Context, arg GetPageOfUpcomingEventsParams) ([]GetPageOfUpcomingEventsRow, error) {
-	rows, err := q.db.Query(ctx, getPageOfUpcomingEvents, arg.Limit, arg.Offset, arg.Now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []GetPageOfUpcomingEventsRow
-	for rows.Next() {
-		var i GetPageOfUpcomingEventsRow
-		if err := rows.Scan(
-			&i.EventID,
-			&i.OrganiserID,
-			&i.Title,
-			&i.Description,
-			&i.Slug,
-			&i.StartDate,
-			&i.EndDate,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.IsPublished,
-			&i.PublishedAt,
-			&i.MinecraftID,
-			&i.Username,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const getPastCount = `-- name: GetPastCount :one
-SELECT COUNT(*)
-FROM events
-WHERE
-  is_published = TRUE
-  AND COALESCE(end_date, start_date) <= $1::timestamptz
-`
-
-func (q *Queries) GetPastCount(ctx context.Context, now pgtype.Timestamptz) (int64, error) {
-	row := q.db.QueryRow(ctx, getPastCount, now)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const getUpcomingCount = `-- name: GetUpcomingCount :one
-SELECT COUNT(*)
-FROM events
-WHERE is_published = TRUE AND start_date > $1::timestamptz
-`
-
-func (q *Queries) GetUpcomingCount(ctx context.Context, now pgtype.Timestamptz) (int64, error) {
-	row := q.db.QueryRow(ctx, getUpcomingCount, now)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
 }

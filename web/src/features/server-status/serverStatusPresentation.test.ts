@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { parseServerStatus } from './serverStatusApi'
+import type { ServerStatus } from './serverStatusApi'
 import { getServerStatusPresentation } from './serverStatusPresentation'
 import { onlineStatusPayload } from '../../test/serverStatusFixtures'
 
+function makeStatus(overrides: Partial<ServerStatus>): ServerStatus {
+  return { ...onlineStatusPayload, ...overrides }
+}
+
 describe('server status presentation', () => {
   it('keeps reported counts separate from the confirmed sample', () => {
-    const status = parseServerStatus({
-      ...onlineStatusPayload,
-      online_players: 8,
-      players: onlineStatusPayload.players.slice(0, 2),
+    const status = makeStatus({
+      onlinePlayers: 8,
+      players: onlineStatusPayload.players?.slice(0, 2) ?? [],
     })
 
     const presentation = getServerStatusPresentation(status, 'success')
@@ -21,19 +24,11 @@ describe('server status presentation', () => {
 
   it('distinguishes zero players from an unavailable sample', () => {
     const zeroPlayers = getServerStatusPresentation(
-      parseServerStatus({
-        ...onlineStatusPayload,
-        online_players: 0,
-        players: [],
-      }),
+      makeStatus({ onlinePlayers: 0, players: [] }),
       'success',
     )
     const missingSample = getServerStatusPresentation(
-      parseServerStatus({
-        ...onlineStatusPayload,
-        player_sample_available: false,
-        players: [],
-      }),
+      makeStatus({ playerSampleAvailable: false, players: [] }),
       'success',
     )
 
@@ -44,7 +39,7 @@ describe('server status presentation', () => {
 
   it('does not render a null maximum in visitor-facing copy', () => {
     const presentation = getServerStatusPresentation(
-      parseServerStatus({ ...onlineStatusPayload, max_players: null }),
+      makeStatus({ maxPlayers: null }),
       'success',
     )
 
@@ -54,11 +49,10 @@ describe('server status presentation', () => {
 
   it('handles an unknown online count without implying that nobody is online', () => {
     const presentation = getServerStatusPresentation(
-      parseServerStatus({
-        ...onlineStatusPayload,
-        online_players: null,
-        max_players: null,
-        player_sample_available: null,
+      makeStatus({
+        onlinePlayers: null,
+        maxPlayers: null,
+        playerSampleAvailable: null,
         players: null,
       }),
       'success',
@@ -72,7 +66,7 @@ describe('server status presentation', () => {
 
   it('does not expose ordinary cache metadata to visitors', () => {
     const presentation = getServerStatusPresentation(
-      parseServerStatus({ ...onlineStatusPayload, cached: true }),
+      makeStatus({ cached: true }),
       'success',
     )
 
@@ -83,7 +77,7 @@ describe('server status presentation', () => {
 
   it('qualifies stale status with the last checked time', () => {
     const presentation = getServerStatusPresentation(
-      parseServerStatus({ ...onlineStatusPayload, stale: true, cached: true }),
+      makeStatus({ stale: true, cached: true }),
       'success',
     )
 
@@ -93,34 +87,23 @@ describe('server status presentation', () => {
   })
 
   it('keeps unavailable and offline states distinct', () => {
+    const emptyBase = {
+      onlinePlayers: null,
+      maxPlayers: null,
+      playerSampleAvailable: null,
+      players: null,
+      version: null,
+      protocolVersion: null,
+      checkedAt: '2026-08-01T04:07:17Z',
+      stale: false,
+      cached: false,
+    }
     const unavailable = getServerStatusPresentation(
-      parseServerStatus({
-        state: 'unavailable',
-        online_players: null,
-        max_players: null,
-        player_sample_available: null,
-        players: null,
-        version: null,
-        protocol_version: null,
-        checked_at: '2026-08-01T04:07:17Z',
-        stale: false,
-        cached: false,
-      }),
+      { ...emptyBase, state: 'unavailable' },
       'success',
     )
     const offline = getServerStatusPresentation(
-      parseServerStatus({
-        state: 'offline',
-        online_players: null,
-        max_players: null,
-        player_sample_available: null,
-        players: null,
-        version: null,
-        protocol_version: null,
-        checked_at: '2026-08-01T04:07:17Z',
-        stale: false,
-        cached: false,
-      }),
+      { ...emptyBase, state: 'offline' },
       'success',
     )
 

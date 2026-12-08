@@ -37,19 +37,4 @@ describe('ContentState', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     expect(onRetry).toHaveBeenCalledOnce()
   })
-
-  it('presents an unavailable state without requiring an action', () => {
-    render(
-      <ContentState
-        kind="unavailable"
-        title="The world map is unavailable"
-        message="Use the external map when it becomes available."
-      />,
-    )
-
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Currently unavailable',
-    )
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
-  })
 })

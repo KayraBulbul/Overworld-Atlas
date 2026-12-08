@@ -13,20 +13,20 @@ afterEach(() => {
 const playersDirectoryFixture = {
   players: [
     {
-      minecraft_id: '00000000-0000-0000-0000-000000000001',
+      minecraftId: '00000000-0000-0000-0000-000000000001',
       username: 'MagicGN',
     },
     {
-      minecraft_id: '00000000-0000-0000-0000-000000000099',
+      minecraftId: '00000000-0000-0000-0000-000000000099',
       username: 'StoneLark',
     },
   ],
   page: 1,
-  page_size: 12,
-  total_items: 14,
-  total_pages: 2,
-  has_previous: false,
-  has_next: true,
+  pageSize: 12,
+  totalItems: 14,
+  totalPages: 2,
+  hasPrevious: false,
+  hasNext: true,
 }
 
 function mockPlayersAndStatus({
@@ -111,11 +111,11 @@ describe('PlayersPage directory', () => {
       playersPayload: {
         players: [],
         page: 1,
-        page_size: 12,
-        total_items: 0,
-        total_pages: 0,
-        has_previous: false,
-        has_next: false,
+        pageSize: 12,
+        totalItems: 0,
+        totalPages: 0,
+        hasPrevious: false,
+        hasNext: false,
       },
     })
 

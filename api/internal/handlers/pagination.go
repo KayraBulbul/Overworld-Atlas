@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
+
+	"github.com/KayraBulbul/Overworld-Atlas/api/internal/respond"
 )
 
 const (
@@ -19,26 +22,29 @@ type paginationParams struct {
 }
 
 type paginationMeta struct {
-	PageNum    uint32
-	PageSize   uint32
-	TotalItems uint32
-	TotalPages uint32
-	Previous   bool
-	Next       bool
+	PageNum    uint32 `json:"page"`
+	PageSize   uint32 `json:"pageSize"`
+	TotalItems uint32 `json:"totalItems"`
+	TotalPages uint32 `json:"totalPages"`
+	Previous   bool   `json:"hasPrevious"`
+	Next       bool   `json:"hasNext"`
+}
+
+func serverError(w http.ResponseWriter, logger *slog.Logger, clientMsg string, err error) {
+	logger.Error(clientMsg, "error", err)
+	respond.WithError(w, http.StatusInternalServerError, "database_error", clientMsg)
 }
 
 func parsePagination(r *http.Request) (paginationParams, string) {
 	params := paginationParams{
 		page:     defaultPage,
 		pageSize: defaultPageSize,
-		offset:   0,
 	}
 
 	query := r.URL.Query()
 
 	if query.Has("page_size") {
-		pageSizeStr := query.Get("page_size")
-		val, err := strconv.Atoi(pageSizeStr)
+		val, err := strconv.Atoi(query.Get("page_size"))
 		if err != nil {
 			return params, "page_size must be an integer"
 		}
@@ -52,8 +58,7 @@ func parsePagination(r *http.Request) (paginationParams, string) {
 	}
 
 	if query.Has("page") {
-		pageNumStr := query.Get("page")
-		page, err := strconv.ParseInt(pageNumStr, 10, 64)
+		page, err := strconv.ParseInt(query.Get("page"), 10, 64)
 		if err != nil {
 			return params, "page must be an integer"
 		}
@@ -71,7 +76,10 @@ func parsePagination(r *http.Request) (paginationParams, string) {
 }
 
 func buildPaginationMeta(params paginationParams, totalItems int64) paginationMeta {
-	totalPages := uint32(math.Ceil(float64(totalItems) / float64(params.pageSize)))
+	var totalPages uint32
+	if totalItems > 0 {
+		totalPages = uint32((totalItems + int64(params.pageSize) - 1) / int64(params.pageSize))
+	}
 	page := uint32(params.page)
 
 	return paginationMeta{

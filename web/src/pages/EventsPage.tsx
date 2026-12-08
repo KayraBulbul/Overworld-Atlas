@@ -8,17 +8,9 @@ import type {
   EventsPage as EventsPageData,
 } from '../features/events/eventsApi'
 import { useEvents } from '../features/events/useEvents'
-import { tw } from '../styles/tailwindStyles'
+import { parsePageParam } from '../api/pageParam'
 
 const eventsPageSize = 12
-
-function parsePageParam(raw: string | null) {
-  if (!raw) {
-    return 1
-  }
-  const parsed = Number.parseInt(raw, 10)
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1
-}
 
 export function EventsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -48,7 +40,7 @@ export function EventsPage() {
     } else {
       next.delete(paramName)
     }
-    setSearchParams(next)
+    setSearchParams(next, { preventScrollReset: true })
   }
 
   const hasOngoing = (ongoingQuery.data?.events.length ?? 0) > 0
@@ -62,7 +54,7 @@ export function EventsPage() {
         description="Upcoming expeditions and project nights, followed by a record of recent gatherings."
         note="All event times are displayed in Australia/Melbourne time (AEST/AEDT)."
       />
-      <div className={tw('page-shell page-content events-archive')}>
+      <div className="page-shell page-content events-archive">
         {hasOngoing && ongoingQuery.data ? (
           <EventSection
             id="ongoing-events"
@@ -133,8 +125,8 @@ function EventSection({
   const events = data?.events ?? []
 
   return (
-    <section className={tw('event-group')} aria-labelledby={id}>
-      <div className={tw('event-group-title')}>
+    <section className="event-group" aria-labelledby={id}>
+      <div className="event-group-title">
         <h2 id={id}>{title}</h2>
         <span>{String(totalCount).padStart(2, '0')}</span>
       </div>
@@ -145,7 +137,7 @@ function EventSection({
           title={`Loading ${title.toLowerCase()}`}
           message="Checking the Overworld Atlas calendar."
         />
-      ) : isError ? (
+      ) : isError && !data ? (
         <ContentState
           kind="error"
           title={`Unable to load ${title.toLowerCase()}`}
@@ -153,18 +145,33 @@ function EventSection({
           actionLabel="Try again"
           onAction={onRetry}
         />
+      ) : events.length === 0 && data && data.page > 1 && onPageChange ? (
+        <div className="archive-empty" role="status">
+          <p className="eyebrow">Calendar status</p>
+          <strong>Page {data.page} is out of range</strong>
+          <p>
+            There are no events listed on this page. Return to the first page.
+          </p>
+          <button
+            className="content-state-action"
+            type="button"
+            onClick={() => onPageChange(1)}
+          >
+            Return to page 1
+          </button>
+        </div>
       ) : events.length === 0 ? (
-        <div className={tw('archive-empty')} role="status">
-          <p className={tw('eyebrow')}>Calendar status</p>
+        <div className="archive-empty" role="status">
+          <p className="eyebrow">Calendar status</p>
           <strong>Nothing listed</strong>
           <p>{emptyMessage}</p>
         </div>
       ) : (
         <>
-          <div className={tw('event-archive-list')}>
+          <div className="event-archive-list">
             {events.map((event) => (
               <article
-                className={tw('event-archive-entry')}
+                className="event-archive-entry"
                 data-testid={`event-entry-${status}`}
                 key={event.slug}
               >
@@ -177,7 +184,7 @@ function EventSection({
                 <div>
                   <h3>
                     <Link
-                      className={tw('editorial-heading-link')}
+                      className="editorial-heading-link"
                       to={`/events/${encodeURIComponent(event.slug)}`}
                     >
                       {event.title}
@@ -185,7 +192,7 @@ function EventSection({
                   </h3>
                   <p>{event.description}</p>
                   <Link
-                    className={tw('read-more-link')}
+                    className="read-more-link"
                     to={`/events/${encodeURIComponent(event.slug)}`}
                   >
                     View event details <span aria-hidden="true">-&gt;</span>
@@ -200,10 +207,7 @@ function EventSection({
 
           {data && onPageChange ? (
             <PaginationNav
-              page={data.page}
-              totalPages={data.totalPages}
-              hasPrevious={data.hasPrevious}
-              hasNext={data.hasNext}
+              meta={data}
               onPageChange={onPageChange}
               label={`${title} pagination`}
             />

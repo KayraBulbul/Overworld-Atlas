@@ -1,53 +1,28 @@
-import { describe, expect, it } from 'vitest'
-import { parseEventDetail, parseEventsPage } from './eventsApi'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fetchEventBySlug, fetchEvents } from './eventsApi'
 
-describe('eventsApi parsers', () => {
-  it('parses an events page with nullable end_date', () => {
-    const page = parseEventsPage({
-      status: 'upcoming',
-      events: [
-        {
-          slug: 'end-city-expedition',
-          title: 'End City Expedition',
-          description: 'Bring spare gear.',
-          organiser: {
-            minecraft_id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
-            username: 'MossByte',
-          },
-          start_date: '2026-08-08T09:00:00Z',
-          end_date: null,
-          published_at: '2026-08-01T00:00:00Z',
-          status: 'upcoming',
-        },
-      ],
-      page: 1,
-      page_size: 12,
-      total_items: 1,
-      total_pages: 1,
-      has_previous: false,
-      has_next: false,
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('eventsApi', () => {
+  it('fetches status-filtered events and encoded detail slugs', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({}),
     })
+    vi.stubGlobal('fetch', fetchMock)
 
-    expect(page.events[0].endDate).toBeNull()
-    expect(page.status).toBe('upcoming')
-  })
+    await fetchEvents({ status: 'past', page: 2, pageSize: 6 })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/events?status=past&page=2&page_size=6',
+      expect.objectContaining({ headers: { Accept: 'application/json' } }),
+    )
 
-  it('rejects unknown event statuses', () => {
-    expect(() =>
-      parseEventDetail({
-        slug: 'bad',
-        title: 'Bad',
-        description: 'Bad',
-        organiser: {
-          minecraft_id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
-          username: 'MossByte',
-        },
-        start_date: '2026-08-08T09:00:00Z',
-        end_date: null,
-        published_at: '2026-08-01T00:00:00Z',
-        updated_at: '2026-08-01T00:00:00Z',
-        status: 'cancelled',
-      }),
-    ).toThrow()
+    await fetchEventBySlug('end raid')
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/events/end%20raid',
+      expect.objectContaining({ headers: { Accept: 'application/json' } }),
+    )
   })
 })

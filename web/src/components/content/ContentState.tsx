@@ -1,6 +1,5 @@
-import { tw } from '../../styles/tailwindStyles'
 type ContentStateProps = {
-  kind: 'loading' | 'error' | 'unavailable'
+  kind: 'loading' | 'error'
   title: string
   message: string
   actionLabel?: string
@@ -10,7 +9,6 @@ type ContentStateProps = {
 const labels = {
   loading: 'Loading',
   error: 'Something went wrong',
-  unavailable: 'Currently unavailable',
 } as const
 
 export function ContentState({
@@ -22,21 +20,21 @@ export function ContentState({
 }: ContentStateProps) {
   return (
     <section
-      className={tw('content-state')}
+      className="content-state"
       data-kind={kind}
       role={kind === 'error' ? 'alert' : 'status'}
       aria-live={kind === 'error' ? 'assertive' : 'polite'}
       aria-busy={kind === 'loading' ? true : undefined}
     >
-      <span className={tw('content-state-marker')} aria-hidden="true" />
+      <span className="content-state-marker" aria-hidden="true" />
       <div>
-        <p className={tw('eyebrow')}>{labels[kind]}</p>
+        <p className="eyebrow">{labels[kind]}</p>
         <strong>{title}</strong>
         <p>{message}</p>
       </div>
       {actionLabel && onAction ? (
         <button
-          className={tw('content-state-action')}
+          className="content-state-action"
           type="button"
           onClick={onAction}
         >

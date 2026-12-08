@@ -1,4 +1,4 @@
-// Package middleware loads all middleware
+// Package middleware configures HTTP middleware.
 package middleware
 
 import (
@@ -10,6 +10,10 @@ import (
 
 func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 	return httplog.RequestLogger(logger, &httplog.Options{
-		Level: slog.LevelInfo,
+		Level:         slog.LevelInfo,
+		RecoverPanics: true,
+		Skip: func(req *http.Request, respStatus int) bool {
+			return req.URL.Path == "/api/v1/health" && respStatus < http.StatusBadRequest
+		},
 	})
 }

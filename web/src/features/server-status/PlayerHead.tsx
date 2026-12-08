@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { tw } from '../../styles/tailwindStyles'
+import { useState } from 'react'
 import { buildPlayerHeadUrl, playerHeadFallbackUrl } from './serverStatusApi'
 
 type PlayerHeadProps = {
@@ -8,22 +7,17 @@ type PlayerHeadProps = {
 }
 
 export function PlayerHead({ uuid, size = 'compact' }: PlayerHeadProps) {
-  const [usingFallback, setUsingFallback] = useState(false)
-
-  useEffect(() => {
-    setUsingFallback(false)
-  }, [uuid])
+  const [failedUuid, setFailedUuid] = useState<string | null>(null)
+  const usingFallback = failedUuid === uuid
 
   return (
     <span
-      className={tw(
-        size === 'large'
-          ? 'player-avatar player-avatar-large'
-          : 'player-avatar',
-      )}
+      className={
+        size === 'large' ? 'player-avatar player-avatar-large' : 'player-avatar'
+      }
     >
       <img
-        className={tw('player-head-image')}
+        className="player-head-image"
         src={usingFallback ? playerHeadFallbackUrl : buildPlayerHeadUrl(uuid)}
         alt=""
         width={size === 'large' ? 72 : 42}
@@ -31,7 +25,7 @@ export function PlayerHead({ uuid, size = 'compact' }: PlayerHeadProps) {
         loading="lazy"
         onError={() => {
           if (!usingFallback) {
-            setUsingFallback(true)
+            setFailedUuid(uuid)
           }
         }}
       />

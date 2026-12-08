@@ -1,43 +1,32 @@
-import { describe, expect, it } from 'vitest'
-import { parsePlayersPage } from './playersApi'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fetchPlayers } from './playersApi'
 
-describe('parsePlayersPage', () => {
-  it('parses a valid paginated players payload', () => {
-    const parsed = parsePlayersPage({
-      players: [
-        {
-          minecraft_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-          username: 'MagicGN',
-        },
-      ],
-      page: 1,
-      page_size: 12,
-      total_items: 1,
-      total_pages: 1,
-      has_previous: false,
-      has_next: false,
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('playersApi', () => {
+  it('builds pagination and trimmed search query params', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          players: [],
+          page: 2,
+          pageSize: 6,
+          totalItems: 0,
+          totalPages: 0,
+          hasPrevious: true,
+          hasNext: false,
+        }),
     })
+    vi.stubGlobal('fetch', fetchMock)
 
-    expect(parsed.players).toEqual([
-      {
-        minecraftId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-        username: 'MagicGN',
-      },
-    ])
-    expect(parsed.totalItems).toBe(1)
-  })
+    await fetchPlayers({ page: 2, pageSize: 6, search: '  magic  ' })
 
-  it('rejects malformed player payloads', () => {
-    expect(() =>
-      parsePlayersPage({
-        players: [{ minecraft_id: '', username: 'MagicGN' }],
-        page: 1,
-        page_size: 12,
-        total_items: 1,
-        total_pages: 1,
-        has_previous: false,
-        has_next: false,
-      }),
-    ).toThrow()
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/players?page=2&page_size=6&search=magic',
+      expect.objectContaining({ headers: { Accept: 'application/json' } }),
+    )
   })
 })

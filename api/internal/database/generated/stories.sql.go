@@ -13,14 +13,17 @@ import (
 
 const getPageOfStories = `-- name: GetPageOfStories :many
 SELECT
-  s.story_id, s.author_id, s.title, s.body, s.excerpt, s.slug, s.created_at, s.updated_at, s.is_published, s.published_at,
+  s.slug,
+  s.title,
+  s.excerpt,
+  s.published_at,
   p.minecraft_id,
   p.username
 FROM stories AS s
 JOIN players AS p
   ON s.author_id = p.player_id
 WHERE s.is_published = TRUE
-ORDER BY s.published_at DESC, s.title ASC, s.slug ASC
+ORDER BY s.published_at DESC NULLS LAST, s.title ASC, s.slug ASC
 LIMIT $1 OFFSET $2
 `
 
@@ -30,15 +33,9 @@ type GetPageOfStoriesParams struct {
 }
 
 type GetPageOfStoriesRow struct {
-	StoryID     pgtype.UUID        `json:"story_id"`
-	AuthorID    pgtype.UUID        `json:"author_id"`
-	Title       string             `json:"title"`
-	Body        string             `json:"body"`
-	Excerpt     string             `json:"excerpt"`
 	Slug        string             `json:"slug"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	IsPublished bool               `json:"is_published"`
+	Title       string             `json:"title"`
+	Excerpt     string             `json:"excerpt"`
 	PublishedAt pgtype.Timestamptz `json:"published_at"`
 	MinecraftID pgtype.UUID        `json:"minecraft_id"`
 	Username    string             `json:"username"`
@@ -54,15 +51,9 @@ func (q *Queries) GetPageOfStories(ctx context.Context, arg GetPageOfStoriesPara
 	for rows.Next() {
 		var i GetPageOfStoriesRow
 		if err := rows.Scan(
-			&i.StoryID,
-			&i.AuthorID,
-			&i.Title,
-			&i.Body,
-			&i.Excerpt,
 			&i.Slug,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.IsPublished,
+			&i.Title,
+			&i.Excerpt,
 			&i.PublishedAt,
 			&i.MinecraftID,
 			&i.Username,
@@ -92,7 +83,12 @@ func (q *Queries) GetPublishedStoryCount(ctx context.Context) (int64, error) {
 
 const getStoryBySlug = `-- name: GetStoryBySlug :one
 SELECT
-  s.story_id, s.author_id, s.title, s.body, s.excerpt, s.slug, s.created_at, s.updated_at, s.is_published, s.published_at,
+  s.slug,
+  s.title,
+  s.excerpt,
+  s.body,
+  s.published_at,
+  s.updated_at,
   p.minecraft_id,
   p.username
 FROM stories AS s
@@ -102,16 +98,12 @@ WHERE s.slug = $1 AND s.is_published = TRUE
 `
 
 type GetStoryBySlugRow struct {
-	StoryID     pgtype.UUID        `json:"story_id"`
-	AuthorID    pgtype.UUID        `json:"author_id"`
-	Title       string             `json:"title"`
-	Body        string             `json:"body"`
-	Excerpt     string             `json:"excerpt"`
 	Slug        string             `json:"slug"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	IsPublished bool               `json:"is_published"`
+	Title       string             `json:"title"`
+	Excerpt     string             `json:"excerpt"`
+	Body        string             `json:"body"`
 	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 	MinecraftID pgtype.UUID        `json:"minecraft_id"`
 	Username    string             `json:"username"`
 }
@@ -120,79 +112,14 @@ func (q *Queries) GetStoryBySlug(ctx context.Context, slug string) (GetStoryBySl
 	row := q.db.QueryRow(ctx, getStoryBySlug, slug)
 	var i GetStoryBySlugRow
 	err := row.Scan(
-		&i.StoryID,
-		&i.AuthorID,
-		&i.Title,
-		&i.Body,
-		&i.Excerpt,
 		&i.Slug,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.IsPublished,
+		&i.Title,
+		&i.Excerpt,
+		&i.Body,
 		&i.PublishedAt,
+		&i.UpdatedAt,
 		&i.MinecraftID,
 		&i.Username,
 	)
 	return i, err
-}
-
-const getTopThreeStories = `-- name: GetTopThreeStories :many
-SELECT
-  s.story_id, s.author_id, s.title, s.body, s.excerpt, s.slug, s.created_at, s.updated_at, s.is_published, s.published_at,
-  p.minecraft_id,
-  p.username
-FROM stories AS s
-JOIN players AS p
-  ON s.author_id = p.player_id
-WHERE s.is_published = TRUE
-ORDER BY s.published_at DESC, s.title ASC, s.slug ASC
-LIMIT 3
-`
-
-type GetTopThreeStoriesRow struct {
-	StoryID     pgtype.UUID        `json:"story_id"`
-	AuthorID    pgtype.UUID        `json:"author_id"`
-	Title       string             `json:"title"`
-	Body        string             `json:"body"`
-	Excerpt     string             `json:"excerpt"`
-	Slug        string             `json:"slug"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	IsPublished bool               `json:"is_published"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
-	MinecraftID pgtype.UUID        `json:"minecraft_id"`
-	Username    string             `json:"username"`
-}
-
-func (q *Queries) GetTopThreeStories(ctx context.Context) ([]GetTopThreeStoriesRow, error) {
-	rows, err := q.db.Query(ctx, getTopThreeStories)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []GetTopThreeStoriesRow
-	for rows.Next() {
-		var i GetTopThreeStoriesRow
-		if err := rows.Scan(
-			&i.StoryID,
-			&i.AuthorID,
-			&i.Title,
-			&i.Body,
-			&i.Excerpt,
-			&i.Slug,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.IsPublished,
-			&i.PublishedAt,
-			&i.MinecraftID,
-			&i.Username,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }

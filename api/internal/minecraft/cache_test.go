@@ -2,627 +2,189 @@ package minecraft
 
 import (
 	"context"
-	"errors"
-	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-func TestCacheReturnsCachedStatus(t *testing.T) {
-	calls := 0
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
 
-	query := func(ctx context.Context, address string) (Status, error) {
-		calls++
-		onlinePlayers := 10
+func (f *fakeClock) Now() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.now
+}
 
-		return Status{
-			State:         StateOnline,
-			OnlinePlayers: &onlinePlayers,
-			Players: []Player{
-				{
-					Username: "MagicGN",
-					UUID:     "testUUID",
-				},
-				{
-					Username: "Zings",
-					UUID:     "testUUID",
-				},
-			},
-		}, nil
-	}
+func (f *fakeClock) Advance(d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.now = f.now.Add(d)
+}
 
-	cache := NewCache(time.Minute, query)
-
-	first, err := cache.Get(context.Background(), "localhost:25565")
-	if err != nil {
-		t.Fatalf("first Get() error: %v", err)
-	}
-
-	second, err := cache.Get(context.Background(), "localhost:25565")
-	if err != nil {
-		t.Fatalf("second Get() error: %v", err)
-	}
-
-	if calls != 1 {
-		t.Fatalf("query calls: %d, want 1", calls)
-	}
-
-	if first.State != second.State {
-		t.Fatalf("cached state: %v, want %v", second.State, first.State)
-	}
-
-	if first.OnlinePlayers != second.OnlinePlayers {
-		t.Fatalf("cached OnlinePlayers: %v, want %v", second.OnlinePlayers, first.OnlinePlayers)
-	}
-
-	if !slices.Equal(first.Players, second.Players) {
-		t.Fatalf("cached players differ from original")
-	}
-
-	if first.Cached {
-		t.Fatal("first.Cached = true, want false")
-	}
-
-	if !second.Cached {
-		t.Fatal("second.Cached = false, want true")
+func onlineSample(count int, at time.Time) Status {
+	maxPlayers := 20
+	sampleAvail := true
+	version := "26.2"
+	proto := 776
+	return Status{
+		State:                 StateOnline,
+		OnlinePlayers:         &count,
+		MaxPlayers:            &maxPlayers,
+		PlayerSampleAvailable: &sampleAvail,
+		Players:               []Player{{Username: "MagicGN", UUID: "uuid-1"}},
+		Version:               &version,
+		ProtocolVersion:       &proto,
+		CheckedAt:             at,
 	}
 }
 
-func TestCacheRefreshesAfterExpiry(t *testing.T) {
-	calls := 0
-
-	query := func(ctx context.Context, address string) (Status, error) {
-		calls++
-
-		onlinePlayers := calls
-
-		return Status{
-			State:         StateOnline,
-			OnlinePlayers: &onlinePlayers,
-		}, nil
+func TestCacheFreshHitAndSWRRefresh(t *testing.T) {
+	clock := &fakeClock{now: time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)}
+	var calls atomic.Int32
+	query := func(_ context.Context, _ string) Status {
+		n := int(calls.Add(1))
+		return onlineSample(n, clock.Now())
 	}
 
-	cache := NewCache(10*time.Millisecond, query)
+	cache := NewCache(15*time.Second, query)
+	cache.now = clock.Now
 
-	first, err := cache.Get(context.Background(), "localhost:25565")
-	if err != nil {
-		t.Fatalf("first Get() error: %v", err)
+	first := cache.Get(context.Background(), "mc:25565")
+	if first.Cached || first.Stale || *first.OnlinePlayers != 1 {
+		t.Fatalf("first = %+v, want uncached fresh count 1", first)
 	}
 
-	time.Sleep(20 * time.Millisecond)
-
-	second, err := cache.Get(context.Background(), "localhost:25565")
-	if err != nil {
-		t.Fatalf("second Get() error: %v", err)
+	// Within TTL: served from cache without probing.
+	clock.Advance(10 * time.Second)
+	second := cache.Get(context.Background(), "mc:25565")
+	if !second.Cached || *second.OnlinePlayers != 1 || calls.Load() != 1 {
+		t.Fatalf("second = %+v (calls=%d), want cached count 1", second, calls.Load())
 	}
 
-	if calls != 2 {
-		t.Fatalf("query calls: %d, want 2", calls)
+	// Past TTL (15s) but within 90s SWR window: returns cached immediately, triggers one background refresh.
+	clock.Advance(10 * time.Second)
+	third := cache.Get(context.Background(), "mc:25565")
+	if !third.Cached || *third.OnlinePlayers != 1 {
+		t.Fatalf("third = %+v, want immediate cached count 1 during SWR", third)
+	}
+	cache.waitForRefresh()
+
+	if calls.Load() != 2 {
+		t.Fatalf("calls = %d, want 2 after SWR refresh", calls.Load())
 	}
 
-	if first.OnlinePlayers == nil || second.OnlinePlayers == nil {
-		t.Fatal("OnlinePlayers = nil, want values")
-	}
-
-	if *first.OnlinePlayers == *second.OnlinePlayers {
-		t.Fatal("cache did not refresh after expiry")
-	}
-
-	if second.Cached {
-		t.Fatal("second.Cached = true, want false after refresh")
+	fourth := cache.Get(context.Background(), "mc:25565")
+	if !fourth.Cached || *fourth.OnlinePlayers != 2 {
+		t.Fatalf("fourth = %+v, want updated cached count 2", fourth)
 	}
 }
 
-func TestCacheReturnsStaleValueAfterRefreshFailure(t *testing.T) {
-	shouldFail := false
-
-	query := func(ctx context.Context, address string) (Status, error) {
-		if shouldFail {
-			return Status{}, errors.New("query failed")
+func TestCacheStaleFallbackAndCeiling(t *testing.T) {
+	clock := &fakeClock{now: time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)}
+	var probeUnavailable atomic.Bool
+	query := func(_ context.Context, _ string) Status {
+		if probeUnavailable.Load() {
+			return Status{State: StateUnavailable, CheckedAt: clock.Now()}
 		}
-
-		onlinePlayers := 10
-
-		return Status{
-			State:         StateOnline,
-			OnlinePlayers: &onlinePlayers,
-		}, nil
+		return onlineSample(3, clock.Now())
 	}
 
-	cache := NewCache(10*time.Millisecond, query)
+	cache := NewCache(15*time.Second, query)
+	cache.now = clock.Now
 
-	_, err := cache.Get(context.Background(), "localhost:25565")
-	if err != nil {
-		t.Fatalf("first Get() error: %v", err)
+	initial := cache.Get(context.Background(), "mc:25565")
+	if initial.State != StateOnline {
+		t.Fatalf("initial.State = %v, want online", initial.State)
 	}
 
-	time.Sleep(20 * time.Millisecond)
-	shouldFail = true
+	// Transient unavailable within 90s preserves last usable status as stale.
+	probeUnavailable.Store(true)
+	clock.Advance(20 * time.Second)
+	_ = cache.Get(context.Background(), "mc:25565")
+	cache.waitForRefresh()
 
-	status, err := cache.Get(context.Background(), "localhost:25565")
-	if err != nil {
-		t.Fatalf("stale Get() error: %v", err)
+	stale := cache.Get(context.Background(), "mc:25565")
+	if stale.State != StateOnline || !stale.Stale || !stale.Cached || *stale.OnlinePlayers != 3 {
+		t.Fatalf("stale = %+v, want stale cached online count 3", stale)
 	}
 
-	if !status.Stale {
-		t.Fatal("status.Stale = false, want true")
-	}
-
-	if *status.OnlinePlayers != 10 {
-		t.Fatalf("OnlinePlayers = %d, want 10", status.OnlinePlayers)
-	}
-
-	if !status.Cached {
-		t.Fatal("status.Cached = false, want true")
-	}
-
-	if !status.Stale {
-		t.Fatal("status.Stale = false, want true")
+	// Once age exceeds 90s ceiling, blocking probe replaces stale data with unavailable.
+	clock.Advance(80 * time.Second)
+	expired := cache.Get(context.Background(), "mc:25565")
+	if expired.State != StateUnavailable || expired.Stale {
+		t.Fatalf("expired = %+v, want non-stale unavailable after 90s ceiling", expired)
 	}
 }
 
-func TestCacheReturnsErrorWithoutCachedValue(t *testing.T) {
-	expectedErr := errors.New("query failed")
-
-	query := func(ctx context.Context, address string) (Status, error) {
-		return Status{}, expectedErr
+func TestCacheCancelledCallerDoesNotPoisonSharedStatus(t *testing.T) {
+	clock := &fakeClock{now: time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)}
+	query := func(ctx context.Context, _ string) Status {
+		if ctx.Err() != nil {
+			return Status{State: StateUnavailable, CheckedAt: clock.Now()}
+		}
+		return onlineSample(4, clock.Now())
 	}
 
-	cache := NewCache(time.Minute, query)
+	cache := NewCache(15*time.Second, query)
+	cache.now = clock.Now
 
-	_, err := cache.Get(context.Background(), "localhost:25565")
-	if !errors.Is(err, expectedErr) {
-		t.Fatalf("Get() error = %v, want %v", err, expectedErr)
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	got := cache.Get(cancelledCtx, "mc:25565")
+	if got.State != StateOnline || *got.OnlinePlayers != 4 {
+		t.Fatalf("got = %+v, want online count 4 even when caller ctx is cancelled", got)
 	}
 }
 
-func TestCacheDeduplicatesConcurrentQueries(t *testing.T) {
-	var calls int
-	var callsMu sync.Mutex
+func TestCacheCoalescesConcurrentColdCallers(t *testing.T) {
+	clock := &fakeClock{now: time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)}
+	var calls atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
 
-	query := func(ctx context.Context, address string) (Status, error) {
-		callsMu.Lock()
-		calls++
-		callsMu.Unlock()
-
-		time.Sleep(20 * time.Millisecond)
-
-		return Status{
-			State: StateOnline,
-		}, nil
+	query := func(_ context.Context, _ string) Status {
+		if calls.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		return onlineSample(5, clock.Now())
 	}
 
-	cache := NewCache(time.Minute, query)
+	cache := NewCache(15*time.Second, query)
+	cache.now = clock.Now
 
-	const goroutines = 10
+	const workers = 6
+	results := make([]Status, workers)
 	var wg sync.WaitGroup
-	wg.Add(goroutines)
+	wg.Add(workers)
 
-	for range goroutines {
-		go func() {
+	go func() {
+		defer wg.Done()
+		results[0] = cache.Get(context.Background(), "mc:25565")
+	}()
+	<-started
+
+	for i := 1; i < workers; i++ {
+		go func(idx int) {
 			defer wg.Done()
-
-			_, err := cache.Get(context.Background(), "localhost:25565")
-			if err != nil {
-				t.Errorf("Get() error: %v", err)
-			}
-		}()
+			results[idx] = cache.Get(context.Background(), "mc:25565")
+		}(i)
 	}
 
+	close(release)
 	wg.Wait()
 
-	callsMu.Lock()
-	defer callsMu.Unlock()
-
-	if calls != 1 {
-		t.Fatalf("query calls: %d, want 1", calls)
+	if calls.Load() != 1 {
+		t.Fatalf("calls = %d, want 1 coalesced probe", calls.Load())
 	}
-}
-
-func TestCachePreservesUsableStatusWhenRefreshIsUnavailable(t *testing.T) {
-	tests := []struct {
-		name           string
-		initialState   State
-		recoveredState State
-	}{
-		{
-			name:           "preserves online status",
-			initialState:   StateOnline,
-			recoveredState: StateOffline,
-		},
-		{
-			name:           "preserves offline status",
-			initialState:   StateOffline,
-			recoveredState: StateOnline,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			currentTime := time.Date(
-				2026,
-				time.August,
-				1,
-				12,
-				0,
-				0,
-				0,
-				time.UTC,
-			)
-
-			queryCalls := 0
-
-			cache := &Cache{
-				ttl: 15 * time.Second,
-				now: func() time.Time {
-					return currentTime
-				},
-				query: func(
-					ctx context.Context,
-					address string,
-				) (Status, error) {
-					queryCalls++
-
-					switch queryCalls {
-					case 1:
-						return Status{
-							State:     tt.initialState,
-							CheckedAt: currentTime,
-						}, nil
-
-					case 2:
-						return Status{
-							State:     StateUnavailable,
-							CheckedAt: currentTime,
-						}, nil
-
-					case 3:
-						return Status{
-							State:     tt.recoveredState,
-							CheckedAt: currentTime,
-						}, nil
-
-					default:
-						t.Fatalf(
-							"unexpected query call number: %d",
-							queryCalls,
-						)
-
-						return Status{}, nil
-					}
-				},
-			}
-
-			first, err := cache.Get(
-				context.Background(),
-				"localhost:25565",
-			)
-			if err != nil {
-				t.Fatalf("first Get returned an error: %v", err)
-			}
-
-			if first.State != tt.initialState {
-				t.Fatalf(
-					"expected initial state %q, got %q",
-					tt.initialState,
-					first.State,
-				)
-			}
-
-			if first.Cached {
-				t.Fatal("expected initial result not to be cached")
-			}
-
-			if first.Stale {
-				t.Fatal("expected initial result not to be stale")
-			}
-
-			if queryCalls != 1 {
-				t.Fatalf(
-					"expected 1 query call, got %d",
-					queryCalls,
-				)
-			}
-
-			initialCheckedAt := first.CheckedAt
-
-			// Expire the normal cache entry.
-			currentTime = currentTime.Add(
-				cache.ttl + time.Nanosecond,
-			)
-
-			stale, err := cache.Get(
-				context.Background(),
-				"localhost:25565",
-			)
-			if err != nil {
-				t.Fatalf(
-					"Get after unavailable refresh returned an error: %v",
-					err,
-				)
-			}
-
-			if stale.State != tt.initialState {
-				t.Fatalf(
-					"expected previous state %q, got %q",
-					tt.initialState,
-					stale.State,
-				)
-			}
-
-			if !stale.Cached {
-				t.Fatal("expected fallback result to be cached")
-			}
-
-			if !stale.Stale {
-				t.Fatal("expected fallback result to be stale")
-			}
-
-			if !stale.CheckedAt.Equal(initialCheckedAt) {
-				t.Fatalf(
-					"expected stale result to preserve CheckedAt %v, got %v",
-					initialCheckedAt,
-					stale.CheckedAt,
-				)
-			}
-
-			if queryCalls != 2 {
-				t.Fatalf(
-					"expected 2 query calls, got %d",
-					queryCalls,
-				)
-			}
-
-			// This request occurs inside the short stale retry window.
-			staleAgain, err := cache.Get(
-				context.Background(),
-				"localhost:25565",
-			)
-			if err != nil {
-				t.Fatalf(
-					"Get during retry window returned an error: %v",
-					err,
-				)
-			}
-
-			if staleAgain.State != tt.initialState {
-				t.Fatalf(
-					"expected stale state %q, got %q",
-					tt.initialState,
-					staleAgain.State,
-				)
-			}
-
-			if !staleAgain.Cached {
-				t.Fatal("expected retry-window result to be cached")
-			}
-
-			if !staleAgain.Stale {
-				t.Fatal("expected retry-window result to remain stale")
-			}
-
-			if queryCalls != 2 {
-				t.Fatalf(
-					"expected no additional query during retry window; got %d calls",
-					queryCalls,
-				)
-			}
-
-			// Move beyond the short retry window.
-			currentTime = currentTime.Add(
-				staleRetryInterval + time.Nanosecond,
-			)
-
-			recovered, err := cache.Get(
-				context.Background(),
-				"localhost:25565",
-			)
-			if err != nil {
-				t.Fatalf(
-					"Get after retry interval returned an error: %v",
-					err,
-				)
-			}
-
-			if recovered.State != tt.recoveredState {
-				t.Fatalf(
-					"expected recovered state %q, got %q",
-					tt.recoveredState,
-					recovered.State,
-				)
-			}
-
-			if recovered.Cached {
-				t.Fatal("expected recovered result not to be cached")
-			}
-
-			if recovered.Stale {
-				t.Fatal("expected recovered result not to be stale")
-			}
-
-			if queryCalls != 3 {
-				t.Fatalf(
-					"expected 3 query calls after recovery, got %d",
-					queryCalls,
-				)
-			}
-		})
-	}
-}
-
-func TestCacheReturnsUnavailableNormallyWithoutUsablePreviousValue(
-	t *testing.T,
-) {
-	currentTime := time.Date(
-		2026,
-		time.August,
-		1,
-		12,
-		0,
-		0,
-		0,
-		time.UTC,
-	)
-
-	queryCalls := 0
-
-	cache := &Cache{
-		ttl: 15 * time.Second,
-		now: func() time.Time {
-			return currentTime
-		},
-		query: func(
-			ctx context.Context,
-			address string,
-		) (Status, error) {
-			queryCalls++
-
-			return Status{
-				State:     StateUnavailable,
-				CheckedAt: currentTime,
-			}, nil
-		},
-	}
-
-	first, err := cache.Get(
-		context.Background(),
-		"localhost:25565",
-	)
-	if err != nil {
-		t.Fatalf("first Get returned an error: %v", err)
-	}
-
-	if first.State != StateUnavailable {
-		t.Fatalf(
-			"expected state %q, got %q",
-			StateUnavailable,
-			first.State,
-		)
-	}
-
-	if first.Cached {
-		t.Fatal("expected first unavailable result not to be cached")
-	}
-
-	if first.Stale {
-		t.Fatal("expected first unavailable result not to be stale")
-	}
-
-	if queryCalls != 1 {
-		t.Fatalf(
-			"expected 1 query call, got %d",
-			queryCalls,
-		)
-	}
-
-	second, err := cache.Get(
-		context.Background(),
-		"localhost:25565",
-	)
-	if err != nil {
-		t.Fatalf("second Get returned an error: %v", err)
-	}
-
-	if second.State != StateUnavailable {
-		t.Fatalf(
-			"expected cached state %q, got %q",
-			StateUnavailable,
-			second.State,
-		)
-	}
-
-	if !second.Cached {
-		t.Fatal("expected second unavailable result to be cached")
-	}
-
-	if second.Stale {
-		t.Fatal("expected cached unavailable result not to be stale")
-	}
-
-	if queryCalls != 1 {
-		t.Fatalf(
-			"expected unavailable result to be cached; got %d query calls",
-			queryCalls,
-		)
-	}
-}
-
-func TestCacheDoesNotUseUnavailableStatusAsErrorFallback(
-	t *testing.T,
-) {
-	currentTime := time.Date(
-		2026,
-		time.August,
-		1,
-		12,
-		0,
-		0,
-		0,
-		time.UTC,
-	)
-
-	queryErr := errors.New("minecraft query failed")
-	queryCalls := 0
-
-	cache := &Cache{
-		ttl: 15 * time.Second,
-		now: func() time.Time {
-			return currentTime
-		},
-		query: func(
-			ctx context.Context,
-			address string,
-		) (Status, error) {
-			queryCalls++
-
-			if queryCalls == 1 {
-				return Status{
-					State:     StateUnavailable,
-					CheckedAt: currentTime,
-				}, nil
-			}
-
-			return Status{}, queryErr
-		},
-	}
-
-	first, err := cache.Get(
-		context.Background(),
-		"localhost:25565",
-	)
-	if err != nil {
-		t.Fatalf("first Get returned an error: %v", err)
-	}
-
-	if first.State != StateUnavailable {
-		t.Fatalf(
-			"expected state %q, got %q",
-			StateUnavailable,
-			first.State,
-		)
-	}
-
-	currentTime = currentTime.Add(
-		cache.ttl + time.Nanosecond,
-	)
-
-	_, err = cache.Get(
-		context.Background(),
-		"localhost:25565",
-	)
-	if !errors.Is(err, queryErr) {
-		t.Fatalf(
-			"expected error %v, got %v",
-			queryErr,
-			err,
-		)
-	}
-
-	if queryCalls != 2 {
-		t.Fatalf(
-			"expected 2 query calls, got %d",
-			queryCalls,
-		)
+	for i, res := range results {
+		if res.State != StateOnline || *res.OnlinePlayers != 5 {
+			t.Fatalf("results[%d] = %+v, want online count 5", i, res)
+		}
 	}
 }
