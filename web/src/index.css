@@ -72,12 +72,14 @@
   --header-height: 5rem;
   --paper-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='480' viewBox='0 0 24 480'%3E%3Cpath d='M-24 0L0 480M0 0L24 480M24 0L48 480' fill='none' stroke='%23786957' stroke-opacity='.2' stroke-width='1' stroke-linecap='round' stroke-dasharray='1 8'/%3E%3C/svg%3E");
   color: var(--text);
+  color-scheme: light;
   font-family: var(--font-body);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
 
 :root[data-theme='dark'] {
+  color-scheme: dark;
   --background: #1c1d1d;
   --surface: #292a29;
   --surface-strong: #333431;

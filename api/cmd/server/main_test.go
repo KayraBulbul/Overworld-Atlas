@@ -18,14 +18,18 @@ import (
 
 const testAllowedOrigin = "http://localhost:5173"
 
-func newTestRouter(t *testing.T, query func(context.Context, string) minecraft.Status, dbQueries *database.Queries) http.Handler {
+func newTestRouter(
+	t *testing.T,
+	query func(context.Context, string) minecraft.Status,
+	dbQueries *database.Queries,
+) http.Handler {
 	t.Helper()
 	if query == nil {
 		query = func(context.Context, string) minecraft.Status { return minecraft.Status{} }
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cache := minecraft.NewCache(time.Minute, query)
-	return newRouter(logger, corsOptions(testAllowedOrigin), cache, "localhost:25565", dbQueries)
+	return newRouter(logger, corsOptions(testAllowedOrigin), cache, "localhost:25565", dbQueries, func(context.Context) error { return nil })
 }
 
 func TestHealthRouteAndCORS(t *testing.T) {
@@ -44,6 +48,16 @@ func TestHealthRouteAndCORS(t *testing.T) {
 		}
 		if got := rec.Header().Get("Content-Type"); got != "application/json" {
 			t.Fatalf("Content-Type = %q, want application/json", got)
+		}
+	})
+
+	t.Run("ready response", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/ready", nil)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"status":"ready"}` {
+			t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
 		}
 	})
 

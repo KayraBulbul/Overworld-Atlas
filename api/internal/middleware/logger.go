@@ -13,7 +13,8 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 		Level:         slog.LevelInfo,
 		RecoverPanics: true,
 		Skip: func(req *http.Request, respStatus int) bool {
-			return req.URL.Path == "/api/v1/health" && respStatus < http.StatusBadRequest
+			return (req.URL.Path == "/api/v1/health" || req.URL.Path == "/api/v1/ready") &&
+				respStatus < http.StatusBadRequest
 		},
 	})
 }
