@@ -8,22 +8,23 @@ Overworld Atlas uses a hybrid architecture with zero open home ports and zero co
 
 Keeping web, API, and map under one registrable domain ensures Phase 5 `SameSite=Lax` HTTP-only session cookies work across Safari and Firefox without third-party cookie restrictions.
 
-## 1. Cloudflare Pages (`web/`)
+## 1. Cloudflare Workers Static Assets (`web/`)
 
-Connect this GitHub repository to Cloudflare Pages:
+Connect this GitHub repository to **Cloudflare Workers & Pages → Create application → From Git repository**:
 
-- **Root directory:** `web`
+- **Project name:** `overworld-atlas` (matches `web/wrangler.jsonc`)
+- **Root directory** *(under Advanced settings)*: `web`
 - **Build command:** `npm run build`
-- **Build output directory:** `dist`
-- **Node version:** Set `NODE_VERSION=22` in Pages environment variables (also pinned in `web/.nvmrc`)
-- **Production environment variables:**
-  - `VITE_API_BASE_URL=https://api.<SITE_DOMAIN>/api/v1` (required on Cloudflare Pages builds — must use `https://`)
+- **Deploy command:** `npx wrangler deploy`
+- **Environment variables** *(add under Advanced settings for Production & Preview)*:
+  - `NODE_VERSION=22` (also pinned in `web/.nvmrc`)
+  - `VITE_API_BASE_URL=https://api.<SITE_DOMAIN>/api/v1` (required on Cloudflare builds — must use `https://`)
   - `VITE_BLUEMAP_URL=https://map.<SITE_DOMAIN>/`
-- Bind custom domain `<SITE_DOMAIN>`.
+- Bind custom domain `<SITE_DOMAIN>` under **Settings → Domains & Routes**.
 
-During `vite build`, `web/vite.config.ts` automatically generates `dist/_headers` with immutable caching for hashed `/assets/*`, 30-day caching for `/fonts/*`, and a strict CSP (zero `'unsafe-inline'`, locked to the exact `VITE_API_BASE_URL` and `VITE_BLUEMAP_URL` origins).
+During `vite build`, `web/vite.config.ts` automatically generates `dist/_headers` (honored natively by Workers Static Assets) with immutable caching for hashed `/assets/*`, 30-day caching for `/fonts/*`, and a strict CSP (zero `'unsafe-inline'`, locked to the exact `VITE_API_BASE_URL` and `VITE_BLUEMAP_URL` origins).
 
-*(Note: Cloudflare Pages preview builds also run with `CF_PAGES=1` and `mode=production`, so set `VITE_API_BASE_URL` in both the Production and Preview environments. Preview URLs `*.pages.dev` will not match production `CORS_ALLOWED_ORIGIN` or `frame-ancestors`; test live API/map integration on the custom domain.)*
+*(Note: Cloudflare preview builds also run with `WORKERS_CI=1` and `mode=production`, so set `VITE_API_BASE_URL` in both Production and Preview. Preview URLs `*.workers.dev` will not match production `CORS_ALLOWED_ORIGIN` or `frame-ancestors`; test live API/map integration on the custom domain.)*
 
 ## 2. Cloudflare Tunnel & Edge Caching
 

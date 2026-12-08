@@ -24,9 +24,12 @@ function buildCloudflareHeaders(
   const apiOrigin = parseHttpsOrigin(env.VITE_API_BASE_URL)
   const mapOrigin = parseHttpsOrigin(env.VITE_BLUEMAP_URL)
 
-  if (mode === 'production' && process.env.CF_PAGES && !apiOrigin) {
+  const isCloudflareBuild = Boolean(
+    process.env.CF_PAGES || process.env.WORKERS_CI,
+  )
+  if (mode === 'production' && isCloudflareBuild && !apiOrigin) {
     throw new Error(
-      'Cloudflare Pages production builds require VITE_API_BASE_URL to be a valid https:// URL.',
+      'Cloudflare production builds require VITE_API_BASE_URL to be a valid https:// URL.',
     )
   }
 
