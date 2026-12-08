@@ -8,18 +8,6 @@ JOIN players AS p
   ON e.organiser_id = p.player_id
 WHERE e.slug = $1 AND e.is_published = TRUE;
 
--- name: GetLatestUpcomingEvent :one
-SELECT
-  e.*,
-  p.minecraft_id,
-  p.username
-FROM events AS e
-JOIN players AS p
-  ON e.organiser_id = p.player_id
-WHERE e.is_published = TRUE AND e.start_date > sqlc.arg(now)::timestamptz
-ORDER BY e.start_date ASC, e.title ASC, e.slug ASC
-LIMIT 1;
-
 -- name: GetPageOfUpcomingEvents :many
 SELECT
   e.*,

@@ -28,16 +28,16 @@ type Player struct {
 }
 
 type Status struct {
-	State                 State
-	OnlinePlayers         *int
-	MaxPlayers            *int
-	PlayerSampleAvailable *bool
-	Players               []Player
-	Version               *string
-	ProtocolVersion       *int
-	CheckedAt             time.Time
-	Stale                 bool
-	Cached                bool
+	State                 State     `json:"state"`
+	OnlinePlayers         *int      `json:"online_players"`
+	MaxPlayers            *int      `json:"max_players"`
+	PlayerSampleAvailable *bool     `json:"player_sample_available"`
+	Players               []Player  `json:"players"`
+	Version               *string   `json:"version"`
+	ProtocolVersion       *int      `json:"protocol_version"`
+	CheckedAt             time.Time `json:"checked_at"`
+	Stale                 bool      `json:"stale"`
+	Cached                bool      `json:"cached"`
 }
 
 type statusResponse struct {

@@ -59,56 +59,6 @@ func (q *Queries) GetEventBySlug(ctx context.Context, slug string) (GetEventBySl
 	return i, err
 }
 
-const getLatestUpcomingEvent = `-- name: GetLatestUpcomingEvent :one
-SELECT
-  e.event_id, e.organiser_id, e.title, e.description, e.slug, e.start_date, e.end_date, e.created_at, e.updated_at, e.is_published, e.published_at,
-  p.minecraft_id,
-  p.username
-FROM events AS e
-JOIN players AS p
-  ON e.organiser_id = p.player_id
-WHERE e.is_published = TRUE AND e.start_date > $1::timestamptz
-ORDER BY e.start_date ASC, e.title ASC, e.slug ASC
-LIMIT 1
-`
-
-type GetLatestUpcomingEventRow struct {
-	EventID     pgtype.UUID        `json:"event_id"`
-	OrganiserID pgtype.UUID        `json:"organiser_id"`
-	Title       string             `json:"title"`
-	Description string             `json:"description"`
-	Slug        string             `json:"slug"`
-	StartDate   pgtype.Timestamptz `json:"start_date"`
-	EndDate     pgtype.Timestamptz `json:"end_date"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	IsPublished bool               `json:"is_published"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
-	MinecraftID pgtype.UUID        `json:"minecraft_id"`
-	Username    string             `json:"username"`
-}
-
-func (q *Queries) GetLatestUpcomingEvent(ctx context.Context, now pgtype.Timestamptz) (GetLatestUpcomingEventRow, error) {
-	row := q.db.QueryRow(ctx, getLatestUpcomingEvent, now)
-	var i GetLatestUpcomingEventRow
-	err := row.Scan(
-		&i.EventID,
-		&i.OrganiserID,
-		&i.Title,
-		&i.Description,
-		&i.Slug,
-		&i.StartDate,
-		&i.EndDate,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.IsPublished,
-		&i.PublishedAt,
-		&i.MinecraftID,
-		&i.Username,
-	)
-	return i, err
-}
-
 const getOngoingCount = `-- name: GetOngoingCount :one
 SELECT COUNT(*)
 FROM events

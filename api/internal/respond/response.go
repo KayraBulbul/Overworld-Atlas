@@ -1,11 +1,13 @@
-// Package respond contains response utility functions
+// Package respond contains JSON response utility functions.
 package respond
 
 import (
 	"encoding/json"
-	"log"
+	"log/slog"
 	"net/http"
 )
+
+var marshalFallbackBody = []byte(`{"error":{"code":"internal_error","message":"Internal server error"}}`)
 
 type errorResponse struct {
 	Error struct {
@@ -17,8 +19,10 @@ type errorResponse struct {
 func WithJSON(w http.ResponseWriter, code int, payload any) {
 	data, err := json.Marshal(payload)
 	if err != nil {
-		log.Printf("Error marshalling JSON: %s", err)
+		slog.Error("error marshalling JSON response", "error", err)
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write(marshalFallbackBody)
 		return
 	}
 
@@ -26,7 +30,7 @@ func WithJSON(w http.ResponseWriter, code int, payload any) {
 	w.WriteHeader(code)
 
 	if _, err = w.Write(data); err != nil {
-		log.Printf("Error writing JSON response: %s", err)
+		slog.Error("error writing JSON response", "error", err)
 	}
 }
 

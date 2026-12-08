@@ -6,26 +6,32 @@ import (
 	"time"
 )
 
-const staleRetryInterval = 5 * time.Second
+const defaultMaxStaleAge = 90 * time.Second
 
 type Cache struct {
-	status    Status
-	expiresAt time.Time
-	hasValue  bool
-	ttl       time.Duration
-	mu        sync.Mutex
-	query     func(context.Context, string) (Status, error)
-	now       func() time.Time
+	status      Status
+	fetchedAt   time.Time
+	expiresAt   time.Time
+	hasValue    bool
+	refreshing  bool
+	ttl         time.Duration
+	maxStaleAge time.Duration
+	mu          sync.Mutex
+	wg          sync.WaitGroup
+	query       func(context.Context, string) Status
+	now         func() time.Time
 }
 
-func NewCache(
-	ttl time.Duration,
-	query func(context.Context, string) (Status, error),
-) *Cache {
+func NewCache(ttl time.Duration, query func(context.Context, string) Status) *Cache {
+	maxStale := defaultMaxStaleAge
+	if ttl > maxStale {
+		maxStale = ttl
+	}
 	return &Cache{
-		ttl:   ttl,
-		query: query,
-		now:   time.Now,
+		ttl:         ttl,
+		maxStaleAge: maxStale,
+		query:       query,
+		now:         time.Now,
 	}
 }
 
@@ -33,65 +39,80 @@ func isUsableStatus(status Status) bool {
 	return status.State == StateOnline || status.State == StateOffline
 }
 
-func (c *Cache) Get(ctx context.Context, address string) (Status, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	nowFunc := c.now
-	if nowFunc == nil {
-		nowFunc = time.Now
+func (c *Cache) currentTime() time.Time {
+	if c.now != nil {
+		return c.now()
 	}
+	return time.Now()
+}
 
-	now := nowFunc()
+// Get returns the cached status when fresh, triggers a single non-blocking
+// refresh during the bounded stale-while-revalidate window (up to maxStaleAge),
+// and otherwise performs a blocking singleflight probe detached from caller cancellation.
+func (c *Cache) Get(ctx context.Context, address string) Status {
+	c.mu.Lock()
 
-	// The cached value is still valid. Preserve whether it is stale
+	now := c.currentTime()
+
 	if c.hasValue && now.Before(c.expiresAt) {
 		cached := c.status
 		cached.Cached = true
-
-		return cached, nil
+		c.mu.Unlock()
+		return cached
 	}
 
-	previous := c.status
-	hadPrevious := c.hasValue
-
-	status, err := c.query(ctx, address)
-	if err != nil {
-		if hadPrevious && isUsableStatus(previous) {
-			stale := previous
-			stale.Cached = true
-			stale.Stale = true
-
-			c.status = stale
-			c.expiresAt = now.Add(staleRetryInterval)
-
-			return stale, nil
+	if c.hasValue && now.Sub(c.fetchedAt) < c.maxStaleAge {
+		cached := c.status
+		cached.Cached = true
+		if !c.refreshing {
+			c.refreshing = true
+			c.wg.Add(1)
+			go c.refreshAsync(context.WithoutCancel(ctx), address)
 		}
-
-		return Status{}, err
+		c.mu.Unlock()
+		return cached
 	}
 
-	// QueryStatus represents probe failures as unavailable with no Go error
-	// Do not let that replace a previously usable status
-	if status.State == StateUnavailable && hadPrevious && isUsableStatus(previous) {
-		stale := previous
+	defer c.mu.Unlock()
+
+	status := c.query(context.WithoutCancel(ctx), address)
+	return c.applyRefreshLocked(status, c.currentTime())
+}
+
+func (c *Cache) refreshAsync(ctx context.Context, address string) {
+	defer c.wg.Done()
+
+	status := c.query(ctx, address)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.refreshing = false
+	c.applyRefreshLocked(status, c.currentTime())
+}
+
+func (c *Cache) applyRefreshLocked(fresh Status, now time.Time) Status {
+	// Keep a previously usable status while within the staleness ceiling so a
+	// transient probe failure does not flicker to unavailable, without letting
+	// stale data live forever.
+	if fresh.State == StateUnavailable && c.hasValue && isUsableStatus(c.status) && now.Sub(c.fetchedAt) < c.maxStaleAge {
+		stale := c.status
 		stale.Cached = true
 		stale.Stale = true
-
 		c.status = stale
-		c.expiresAt = now.Add(staleRetryInterval)
-
-		return stale, nil
+		c.expiresAt = now.Add(c.ttl)
+		return stale
 	}
 
-	// The refresh produced a valid new result, including unavailable when
-	// there is no previously usable value
-	status.Stale = false
-	status.Cached = false
-
-	c.status = status
+	fresh.Stale = false
+	fresh.Cached = false
+	c.status = fresh
 	c.hasValue = true
+	c.fetchedAt = now
 	c.expiresAt = now.Add(c.ttl)
+	return fresh
+}
 
-	return status, nil
+func (c *Cache) waitForRefresh() {
+	c.wg.Wait()
 }
