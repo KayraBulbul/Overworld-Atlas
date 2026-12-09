@@ -299,12 +299,6 @@ function JoinApplicationDialogBody({
             </div>
           ) : null}
 
-          {formError ? (
-            <p className="form-error" role="alert">
-              {formError}
-            </p>
-          ) : null}
-
           <form
             className="application-preview-form"
             onSubmit={(event) => void handleSubmit(event)}
@@ -360,6 +354,12 @@ function JoinApplicationDialogBody({
                 and follow the server rules.
               </span>
             </label>
+
+            {formError ? (
+              <p className="form-error" role="alert">
+                {formError}
+              </p>
+            ) : null}
 
             <div className="application-actions">
               <button

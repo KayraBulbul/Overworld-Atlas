@@ -90,21 +90,30 @@ describe('AccessPreviewProvider', () => {
       'Invited by Spizl to build a mountain railway.',
     )
 
-    // Submitting without rules checkbox shows validation error and does not call API.
-    await user.click(
-      screen.getByRole('button', { name: 'Continue with Discord & submit' }),
+    // Submitting without rules checkbox shows validation error below the rules checkbox and does not call API.
+    const rulesCheckbox = screen.getByRole('checkbox', {
+      name: /respect fellow players/i,
+    })
+    const submitButton = screen.getByRole('button', {
+      name: 'Continue with Discord & submit',
+    })
+    await user.click(submitButton)
+    const rulesError = screen.getByText(
+      /You must agree to follow the server rules/i,
     )
+    expect(rulesError).toBeInTheDocument()
     expect(
-      screen.getByText(/You must agree to follow the server rules/i),
-    ).toBeInTheDocument()
+      rulesCheckbox.compareDocumentPosition(rulesError) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      rulesError.compareDocumentPosition(submitButton) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     expect(fetchSpy).not.toHaveBeenCalled()
 
-    await user.click(
-      screen.getByRole('checkbox', { name: /respect fellow players/i }),
-    )
-    await user.click(
-      screen.getByRole('button', { name: 'Continue with Discord & submit' }),
-    )
+    await user.click(rulesCheckbox)
+    await user.click(submitButton)
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
