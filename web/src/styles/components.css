@@ -2844,13 +2844,8 @@
     align-items: center;
     gap: 0.75rem;
 
-    & div {
-      display: grid;
-    }
-
-    & span {
-      color: var(--text-muted);
-      font-size: 0.78rem;
+    & strong {
+      line-height: 1;
     }
   }
 

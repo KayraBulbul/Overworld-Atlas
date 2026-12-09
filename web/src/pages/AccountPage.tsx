@@ -228,10 +228,7 @@ export function AccountPage() {
                     <div className="account-linked-player-row">
                       <div className="account-linked-player">
                         <PlayerHead uuid={user.player.minecraftId} />
-                        <div>
-                          <strong>{user.player.username}</strong>
-                          <span>Author &amp; organiser attribution</span>
-                        </div>
+                        <strong>{user.player.username}</strong>
                       </div>
                       <button
                         className="secondary-button"
