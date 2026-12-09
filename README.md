@@ -2,8 +2,6 @@
 
 Overworld Atlas is the community website and archive for a private Fabric Minecraft server. It is built as a modular monolith with a React/TypeScript frontend, a Go/Chi REST API, and PostgreSQL.
 
-Project status, planning, and session history are tracked with [Trail](https://github.com/KayraBulbul/Trail) (`trail status`, `trail log`, `trail plan`).
-
 ## Stack
 
 - **Frontend (`web/`)**: React, TypeScript, Vite, React Router, TanStack Query, modern nested CSS (Cloudflare Pages)
@@ -69,7 +67,3 @@ make check
 ```
 
 This runs Prettier formatting checks, oxlint, TypeScript type checking, Vitest tests, Vite production build, `gofmt`, `go vet`, `go test -race` (including PostgreSQL integration tests when `TEST_DATABASE_URL` is set), and the Go server build.
-
-## Production Deployment
-
-See [deploy/README.md](deploy/README.md) for the Cloudflare Pages + Proxmox (Docker Compose, Caddy, Cloudflare Tunnel, rolling backups, and HTTPS BlueMap proxy) setup guide.
