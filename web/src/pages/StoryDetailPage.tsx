@@ -4,7 +4,6 @@ import { ApiError } from '../api/client'
 import { formatStoryDate } from '../api/dateTime'
 import { DetailShell, splitParagraphs } from '../components/content/DetailShell'
 import { PlayerHead } from '../features/server-status/PlayerHead'
-import type { StoryDetail } from '../features/stories/storiesApi'
 import { useStory, useUpdateStory } from '../features/stories/useStories'
 
 export function StoryDetailPage() {
@@ -21,12 +20,20 @@ export function StoryDetailPage() {
   const activePublishError =
     publishError?.slug === slug ? publishError.message : null
 
-  async function handlePublish(story: StoryDetail) {
+  async function handlePublish() {
     setPublishError(null)
     setPublishingSlug(slug)
     try {
       // Refetch before full-object PATCH so concurrent edits in another tab aren't overwritten.
-      const latest = (await storyQuery.refetch()).data ?? story
+      // Abort if the refresh fails instead of falling back to stale cached data.
+      const refreshed = await storyQuery.refetch({ throwOnError: true })
+      if (refreshed.isError || !refreshed.data) {
+        throw (
+          refreshed.error ??
+          new Error('Unable to verify the latest draft before publishing.')
+        )
+      }
+      const latest = refreshed.data
       if (latest.isPublished) {
         return
       }
@@ -96,7 +103,7 @@ export function StoryDetailPage() {
                       className="primary-button"
                       type="button"
                       disabled={isPublishingCurrent}
-                      onClick={() => void handlePublish(story)}
+                      onClick={() => void handlePublish()}
                     >
                       {isPublishingCurrent ? 'Publishing...' : 'Publish story'}
                     </button>

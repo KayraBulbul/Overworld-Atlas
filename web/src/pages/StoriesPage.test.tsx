@@ -450,4 +450,82 @@ describe('Stories pages', () => {
       ).not.toBeInTheDocument()
     })
   })
+
+  it('aborts publishing without sending PATCH when the pre-publish refresh fails', async () => {
+    const user = userEvent.setup()
+    let getCount = 0
+    let patchCalled = false
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: string, init?: RequestInit) => {
+        if (
+          input.includes('/stories/stale-draft') &&
+          init?.method === 'PATCH'
+        ) {
+          patchCalled = true
+          return Promise.resolve({ ok: true, json: () => Promise.resolve({}) })
+        }
+        if (input.includes('/stories/stale-draft')) {
+          getCount += 1
+          if (getCount === 1) {
+            return Promise.resolve({
+              ok: true,
+              json: () =>
+                Promise.resolve({
+                  slug: 'stale-draft',
+                  title: 'Stale Draft',
+                  excerpt: 'Initial cached version.',
+                  excerptIsAuto: false,
+                  body: 'Initial cached body text.',
+                  author: {
+                    minecraftId: '10000000-0000-0000-0000-000000000102',
+                    username: 'Spizl',
+                  },
+                  publishedAt: null,
+                  updatedAt: '2026-12-09T08:00:00Z',
+                  isPublished: false,
+                  canManage: true,
+                }),
+            })
+          }
+          return Promise.resolve({
+            ok: false,
+            status: 503,
+            json: () =>
+              Promise.resolve({
+                error: {
+                  code: 'service_unavailable',
+                  message: 'Temporary refresh outage',
+                },
+              }),
+          })
+        }
+        return Promise.resolve({
+          ok: false,
+          status: 404,
+          json: () => Promise.resolve({}),
+        })
+      }),
+    )
+
+    renderWithQueryClient(
+      <MemoryRouter initialEntries={['/stories/stale-draft']}>
+        <Routes>
+          <Route path="/stories/:slug" element={<StoryDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    const publishButton = await screen.findByRole('button', {
+      name: 'Publish story',
+    })
+    await user.click(publishButton)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Temporary refresh outage',
+    )
+    expect(patchCalled).toBe(false)
+    expect(publishButton).toBeEnabled()
+  })
 })
