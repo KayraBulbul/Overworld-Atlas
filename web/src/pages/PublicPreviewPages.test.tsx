@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
+import { siteContent } from '../content/siteContent'
 import { MapPage } from './MapPage'
 import { ScreenshotsPage } from './ScreenshotsPage'
 
@@ -21,17 +22,21 @@ describe('public preview pages', () => {
       <MapPage blueMapUrl="https://map.overworldatlas.example/" />,
     )
 
+    const expectedUrl = `https://map.overworldatlas.example/${siteContent.server.blueMapFullHash}`
     const iframe = container.querySelector('iframe')
     expect(iframe).toBeInTheDocument()
-    expect(iframe).toHaveAttribute('src', 'https://map.overworldatlas.example/')
+    expect(iframe).toHaveAttribute('src', expectedUrl)
     expect(iframe).toHaveAttribute(
       'sandbox',
       'allow-scripts allow-same-origin allow-popups',
     )
     expect(
       screen.getByRole('link', { name: /open full map/i }),
-    ).toHaveAttribute('href', 'https://map.overworldatlas.example/')
+    ).toHaveAttribute('href', expectedUrl)
     expect(screen.getByText('Loading live world map...')).toBeInTheDocument()
+    expect(document.querySelector('.map-window-title')).toHaveTextContent(
+      'Live BlueMap',
+    )
 
     fireEvent.load(iframe!)
     expect(
@@ -51,7 +56,10 @@ describe('public preview pages', () => {
       expect(screen.getByText(/taking longer than usual/i)).toBeInTheDocument()
       expect(
         screen.getByRole('link', { name: /open in new tab/i }),
-      ).toHaveAttribute('href', 'https://map.overworldatlas.example/')
+      ).toHaveAttribute(
+        'href',
+        `https://map.overworldatlas.example/${siteContent.server.blueMapFullHash}`,
+      )
     } finally {
       vi.useRealTimers()
     }

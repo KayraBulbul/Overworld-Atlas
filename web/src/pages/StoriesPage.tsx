@@ -5,20 +5,32 @@ import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
 import { PaginationNav } from '../components/content/PaginationNav'
 import { useAuth } from '../features/auth/authContext'
+import { useAccountStories } from '../features/auth/useAuth'
+import { PlayerHead } from '../features/server-status/PlayerHead'
 import { prefetchStory, useStories } from '../features/stories/useStories'
 import { parsePageParam } from '../api/pageParam'
 
 const storiesPageSize = 12
-const storyTones = ['river', 'forest', 'ember', 'stone'] as const
 
 export function StoriesPage() {
   const queryClient = useQueryClient()
-  const { user } = useAuth()
+  const { user, isLoading: authLoading } = useAuth()
+  const canAuthor = Boolean(user?.canAuthor)
   const [searchParams, setSearchParams] = useSearchParams()
   const page = parsePageParam(searchParams.get('page'))
-  const storiesQuery = useStories({ page, pageSize: storiesPageSize })
+  const wantsDrafts = searchParams.get('view') === 'drafts'
+  const resolvingDraftsAuth = wantsDrafts && authLoading
+  const showingDrafts = canAuthor && wantsDrafts
+  const storiesQuery = useStories(
+    { page, pageSize: storiesPageSize },
+    { enabled: !showingDrafts && !resolvingDraftsAuth },
+  )
+  const accountStoriesQuery = useAccountStories(canAuthor)
 
   const stories = storiesQuery.data?.stories ?? []
+  const drafts = (accountStoriesQuery.data?.stories ?? []).filter(
+    (story) => !story.isPublished,
+  )
   const displayedPage = storiesQuery.data?.page ?? page
   const pageOffset = (displayedPage - 1) * storiesPageSize
   const isOutOfRangePage = stories.length === 0 && page > 1
@@ -31,6 +43,14 @@ export function StoriesPage() {
     setSearchParams(next, { preventScrollReset: true })
   }
 
+  function handleViewChange(view: 'published' | 'drafts') {
+    const next = new URLSearchParams()
+    if (view === 'drafts') {
+      next.set('view', 'drafts')
+    }
+    setSearchParams(next, { preventScrollReset: true })
+  }
+
   return (
     <>
       <PageMasthead
@@ -38,14 +58,129 @@ export function StoriesPage() {
         description="Build journals, travel logs, and records of the moments worth remembering."
       />
       <section className="page-shell page-content" aria-label="Story archive">
-        {user?.canAuthor ? (
-          <div className="archive-action-bar">
+        {canAuthor ? (
+          <div className="archive-action-bar archive-action-bar-split">
+            <div
+              className="archive-view-toggle"
+              role="group"
+              aria-label="Story archive filter"
+            >
+              <button
+                className="secondary-button"
+                type="button"
+                aria-pressed={!showingDrafts}
+                data-active={!showingDrafts}
+                onClick={() => handleViewChange('published')}
+              >
+                Published
+              </button>
+              <button
+                className="secondary-button"
+                type="button"
+                aria-pressed={showingDrafts}
+                data-active={showingDrafts}
+                onClick={() => handleViewChange('drafts')}
+              >
+                {drafts.length > 0
+                  ? `My drafts (${drafts.length})`
+                  : 'My drafts'}
+              </button>
+            </div>
             <Link className="primary-button" to="/stories/new">
               Write a story
             </Link>
           </div>
         ) : null}
-        {storiesQuery.isPending ? (
+        {resolvingDraftsAuth ? (
+          <ContentState
+            kind="loading"
+            title="Loading your drafts"
+            message="Checking your member session."
+          />
+        ) : showingDrafts ? (
+          accountStoriesQuery.isPending ? (
+            <ContentState
+              kind="loading"
+              title="Loading your drafts"
+              message="Fetching your unpublished stories."
+            />
+          ) : accountStoriesQuery.isError && !accountStoriesQuery.data ? (
+            <ContentState
+              kind="error"
+              title="Unable to load drafts"
+              message="We could not retrieve your drafts right now. Please try again."
+              actionLabel="Try again"
+              onAction={() => void accountStoriesQuery.refetch()}
+            />
+          ) : drafts.length === 0 ? (
+            <div className="archive-empty" role="status">
+              <p className="eyebrow">Drafts</p>
+              <strong>No drafts yet</strong>
+              <p>
+                Stories you save as drafts will appear here until you publish
+                them to the archive.
+              </p>
+            </div>
+          ) : (
+            <div className="account-card">
+              <div className="account-content-list story-drafts-list">
+                {drafts.map((draft) => (
+                  <article
+                    className="account-content-row"
+                    data-testid="story-draft-entry"
+                    key={draft.slug}
+                  >
+                    <div>
+                      <div className="account-row-badges">
+                        <span className="publish-badge" data-published={false}>
+                          Draft
+                        </span>
+                        <span className="account-row-date">
+                          {draft.updatedAt
+                            ? `Updated ${formatStoryDate(draft.updatedAt)}`
+                            : 'Not published yet'}
+                        </span>
+                      </div>
+                      <h2>
+                        <Link
+                          className="editorial-heading-link"
+                          to={`/stories/${encodeURIComponent(draft.slug)}`}
+                          onMouseEnter={() =>
+                            prefetchStory(queryClient, draft.slug)
+                          }
+                          onFocus={() => prefetchStory(queryClient, draft.slug)}
+                        >
+                          {draft.title}
+                        </Link>
+                      </h2>
+                      <p className="account-subtext">{draft.excerpt}</p>
+                    </div>
+                    <div className="account-row-actions">
+                      <Link
+                        className="secondary-button"
+                        to={`/stories/${encodeURIComponent(draft.slug)}`}
+                        aria-label={`View ${draft.title}`}
+                        onMouseEnter={() =>
+                          prefetchStory(queryClient, draft.slug)
+                        }
+                        onFocus={() => prefetchStory(queryClient, draft.slug)}
+                      >
+                        View
+                      </Link>
+                      <Link
+                        className="secondary-button"
+                        to={`/stories/${encodeURIComponent(draft.slug)}/edit`}
+                        aria-label={`Edit ${draft.title}`}
+                      >
+                        Edit
+                      </Link>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          )
+        ) : storiesQuery.isPending ? (
           <ContentState
             kind="loading"
             title="Loading story archive"
@@ -89,7 +224,6 @@ export function StoriesPage() {
             <div className="story-archive">
               {stories.map((story, index) => {
                 const entryNumber = pageOffset + index + 1
-                const tone = storyTones[(entryNumber - 1) % storyTones.length]
 
                 return (
                   <article
@@ -97,16 +231,12 @@ export function StoriesPage() {
                     data-testid="story-archive-entry"
                     key={story.slug}
                   >
-                    <div
-                      className="story-artwork story-artwork-large"
-                      data-tone={tone}
-                      aria-hidden="true"
-                    >
-                      <span>{String(entryNumber).padStart(2, '0')}</span>
-                    </div>
-                    <div>
+                    <span className="story-archive-number" aria-hidden="true">
+                      {String(entryNumber).padStart(2, '0')}
+                    </span>
+                    <div className="story-archive-body">
                       <p className="story-meta">
-                        By {story.author.username} /{' '}
+                        Field note /{' '}
                         <time dateTime={story.publishedAt ?? undefined}>
                           {formatStoryDate(story.publishedAt)}
                         </time>
@@ -123,7 +253,7 @@ export function StoriesPage() {
                           {story.title}
                         </Link>
                       </h2>
-                      <p>{story.excerpt}</p>
+                      <p className="story-archive-excerpt">{story.excerpt}</p>
                       <Link
                         className="read-more-link"
                         to={`/stories/${encodeURIComponent(story.slug)}`}
@@ -134,6 +264,16 @@ export function StoriesPage() {
                       >
                         Read story <span aria-hidden="true">-&gt;</span>
                       </Link>
+                    </div>
+                    <div className="story-archive-author">
+                      <PlayerHead
+                        uuid={story.author.minecraftId}
+                        className="story-author-head"
+                      />
+                      <div>
+                        <span>Written by</span>
+                        <strong>{story.author.username}</strong>
+                      </div>
                     </div>
                   </article>
                 )

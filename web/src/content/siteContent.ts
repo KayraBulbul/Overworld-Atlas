@@ -19,6 +19,8 @@ export const siteContent = {
     description:
       'A long-running private Fabric survival world built around ambitious projects, shared history, and plans that rarely survive first contact.',
     blueMapUrl: 'http://51.161.199.235:25674/',
+    blueMapHomeHash: '#updatedgs:-1292:121:957:0:-3.14:1.38:0:0:free',
+    blueMapFullHash: '#updatedgs:-1209:18:998:430:0:0:0:0:perspective',
   },
   settlement: {
     name: 'Goon Mountain',
