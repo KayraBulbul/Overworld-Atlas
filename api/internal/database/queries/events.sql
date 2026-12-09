@@ -165,3 +165,26 @@ RETURNING
 -- name: DeleteEvent :exec
 DELETE FROM events
 WHERE event_id = $1;
+
+-- name: ListEventsStartingBetween :many
+SELECT
+  e.event_id,
+  e.slug,
+  e.title,
+  e.description,
+  e.start_date,
+  e.end_date,
+  e.published_at,
+  p.minecraft_id,
+  p.username,
+  u.discord_id
+FROM events AS e
+JOIN players AS p
+  ON e.organiser_id = p.player_id
+LEFT JOIN users AS u
+  ON p.player_id = u.player_id
+WHERE
+  e.is_published = TRUE
+  AND e.start_date > sqlc.arg(window_start)::timestamptz
+  AND e.start_date <= sqlc.arg(window_end)::timestamptz
+ORDER BY e.start_date ASC, e.event_id ASC;

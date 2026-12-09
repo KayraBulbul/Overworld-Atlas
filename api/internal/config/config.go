@@ -40,6 +40,7 @@ type Config struct {
 	AdminDiscordIDs       map[string]struct{}
 	SessionTTL            time.Duration
 	CookieSecure          bool
+	InternalAPIToken      string
 }
 
 func (c Config) DiscordOAuthEnabled() bool {
@@ -170,6 +171,11 @@ func Load() (Config, error) {
 		cookieSecure = parsedBool
 	}
 
+	internalAPIToken := strings.TrimSpace(os.Getenv("INTERNAL_API_TOKEN"))
+	if internalAPIToken != "" && len(internalAPIToken) < 16 {
+		return Config{}, errors.New("INTERNAL_API_TOKEN must be at least 16 characters when set")
+	}
+
 	cfg := Config{
 		APIAddress:            envOrDefault("API_ADDR", defaultAPIAddress),
 		DatabaseURL:           strings.TrimSpace(os.Getenv("DATABASE_URL")),
@@ -187,6 +193,7 @@ func Load() (Config, error) {
 		AdminDiscordIDs:       adminDiscordIDs,
 		SessionTTL:            sessionTTL,
 		CookieSecure:          cookieSecure,
+		InternalAPIToken:      internalAPIToken,
 	}
 
 	var missing []string

@@ -25,9 +25,10 @@ const (
 )
 
 type StoryHandler struct {
-	queries *database.Queries
-	logger  *slog.Logger
-	now     func() time.Time
+	queries  *database.Queries
+	notifier *BotNotifier
+	logger   *slog.Logger
+	now      func() time.Time
 }
 
 type StorySummary struct {
@@ -53,6 +54,10 @@ func NewStoryHandler(queries *database.Queries, logger *slog.Logger) *StoryHandl
 		logger:  logger,
 		now:     func() time.Time { return time.Now().UTC() },
 	}
+}
+
+func (s *StoryHandler) SetNotifier(notifier *BotNotifier) {
+	s.notifier = notifier
 }
 
 func (s *StoryHandler) GetStoriesPageHandler(w http.ResponseWriter, r *http.Request) {
@@ -241,6 +246,21 @@ func (s *StoryHandler) CreateStoryHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if created.IsPublished {
+		s.notifier.NotifyStoryPublished(
+			r.Context(),
+			created.StoryID,
+			created.AuthorID,
+			user.MinecraftUsername,
+			user.MinecraftID,
+			created.Slug,
+			created.Title,
+			created.Excerpt,
+			created.PublishedAt,
+			now.Time,
+		)
+	}
+
 	respond.WithJSON(w, http.StatusCreated, StoryDetail{
 		StorySummary: StorySummary{
 			Slug:        created.Slug,
@@ -315,6 +335,21 @@ func (s *StoryHandler) UpdateStoryHandler(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		serverError(w, s.logger, "error updating story", err)
 		return
+	}
+
+	if updated.IsPublished {
+		s.notifier.NotifyStoryPublished(
+			r.Context(),
+			updated.StoryID,
+			updated.AuthorID,
+			existing.Username,
+			existing.MinecraftID,
+			updated.Slug,
+			updated.Title,
+			updated.Excerpt,
+			updated.PublishedAt,
+			now.Time,
+		)
 	}
 
 	respond.WithJSON(w, http.StatusOK, StoryDetail{

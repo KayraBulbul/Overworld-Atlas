@@ -27,9 +27,10 @@ const (
 )
 
 type EventsHandler struct {
-	queries *database.Queries
-	logger  *slog.Logger
-	now     func() time.Time
+	queries  *database.Queries
+	notifier *BotNotifier
+	logger   *slog.Logger
+	now      func() time.Time
 }
 
 type EventSummary struct {
@@ -56,6 +57,10 @@ func NewEventsHandler(queries *database.Queries, logger *slog.Logger) *EventsHan
 		logger:  logger,
 		now:     func() time.Time { return time.Now().UTC() },
 	}
+}
+
+func (e *EventsHandler) SetNotifier(notifier *BotNotifier) {
+	e.notifier = notifier
 }
 
 func deriveEventStatus(startDate, endDate pgtype.Timestamptz, now time.Time) string {
@@ -285,6 +290,23 @@ func (e *EventsHandler) CreateEventHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if created.IsPublished {
+		e.notifier.NotifyEventPublished(
+			r.Context(),
+			created.EventID,
+			created.OrganiserID,
+			user.MinecraftUsername,
+			user.MinecraftID,
+			created.Slug,
+			created.Title,
+			created.Description,
+			created.StartDate,
+			created.EndDate,
+			created.PublishedAt,
+			nowTime,
+		)
+	}
+
 	respond.WithJSON(w, http.StatusCreated, EventDetail{
 		EventSummary: EventSummary{
 			Slug:        created.Slug,
@@ -361,6 +383,23 @@ func (e *EventsHandler) UpdateEventHandler(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		serverError(w, e.logger, "error updating event", err)
 		return
+	}
+
+	if updated.IsPublished {
+		e.notifier.NotifyEventPublished(
+			r.Context(),
+			updated.EventID,
+			updated.OrganiserID,
+			existing.Username,
+			existing.MinecraftID,
+			updated.Slug,
+			updated.Title,
+			updated.Description,
+			updated.StartDate,
+			updated.EndDate,
+			updated.PublishedAt,
+			nowTime,
+		)
 	}
 
 	respond.WithJSON(w, http.StatusOK, EventDetail{
