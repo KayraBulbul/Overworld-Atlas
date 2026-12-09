@@ -25,10 +25,11 @@ const (
 )
 
 type StoryHandler struct {
-	queries  *database.Queries
-	notifier *BotNotifier
-	logger   *slog.Logger
-	now      func() time.Time
+	queries   *database.Queries
+	txStarter TxStarter
+	notifier  *BotNotifier
+	logger    *slog.Logger
+	now       func() time.Time
 }
 
 type StorySummary struct {
@@ -58,6 +59,10 @@ func NewStoryHandler(queries *database.Queries, logger *slog.Logger) *StoryHandl
 
 func (s *StoryHandler) SetNotifier(notifier *BotNotifier) {
 	s.notifier = notifier
+}
+
+func (s *StoryHandler) SetTxStarter(txStarter TxStarter) {
+	s.txStarter = txStarter
 }
 
 func (s *StoryHandler) GetStoriesPageHandler(w http.ResponseWriter, r *http.Request) {
@@ -224,18 +229,41 @@ func (s *StoryHandler) CreateStoryHandler(w http.ResponseWriter, r *http.Request
 		publishedAt = now
 	}
 
-	created, err := s.queries.CreateStory(r.Context(), database.CreateStoryParams{
-		StoryID:       storyID,
-		AuthorID:      user.PlayerID,
-		Title:         title,
-		Body:          body,
-		Excerpt:       excerpt,
-		ExcerptIsAuto: excerptIsAuto,
-		Slug:          slug,
-		CreatedAt:     now,
-		UpdatedAt:     now,
-		IsPublished:   isPublished,
-		PublishedAt:   publishedAt,
+	var created database.CreateStoryRow
+	err = runInTx(r.Context(), s.txStarter, s.queries, func(q *database.Queries) error {
+		var txErr error
+		created, txErr = q.CreateStory(r.Context(), database.CreateStoryParams{
+			StoryID:       storyID,
+			AuthorID:      user.PlayerID,
+			Title:         title,
+			Body:          body,
+			Excerpt:       excerpt,
+			ExcerptIsAuto: excerptIsAuto,
+			Slug:          slug,
+			CreatedAt:     now,
+			UpdatedAt:     now,
+			IsPublished:   isPublished,
+			PublishedAt:   publishedAt,
+		})
+		if txErr != nil {
+			return txErr
+		}
+		if created.IsPublished {
+			return s.notifier.NotifyStoryPublishedTx(
+				r.Context(),
+				q,
+				created.StoryID,
+				created.AuthorID,
+				user.MinecraftUsername,
+				user.MinecraftID,
+				created.Slug,
+				created.Title,
+				created.Excerpt,
+				created.PublishedAt,
+				now.Time,
+			)
+		}
+		return nil
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -244,21 +272,6 @@ func (s *StoryHandler) CreateStoryHandler(w http.ResponseWriter, r *http.Request
 		}
 		serverError(w, s.logger, "error creating story", err)
 		return
-	}
-
-	if created.IsPublished {
-		s.notifier.NotifyStoryPublished(
-			r.Context(),
-			created.StoryID,
-			created.AuthorID,
-			user.MinecraftUsername,
-			user.MinecraftID,
-			created.Slug,
-			created.Title,
-			created.Excerpt,
-			created.PublishedAt,
-			now.Time,
-		)
 	}
 
 	respond.WithJSON(w, http.StatusCreated, StoryDetail{
@@ -322,34 +335,42 @@ func (s *StoryHandler) UpdateStoryHandler(w http.ResponseWriter, r *http.Request
 		publishedAt = now
 	}
 
-	updated, err := s.queries.UpdateStory(r.Context(), database.UpdateStoryParams{
-		StoryID:       existing.StoryID,
-		Title:         title,
-		Body:          body,
-		Excerpt:       excerpt,
-		ExcerptIsAuto: excerptIsAuto,
-		IsPublished:   isPublished,
-		PublishedAt:   publishedAt,
-		UpdatedAt:     now,
+	var updated database.UpdateStoryRow
+	err = runInTx(r.Context(), s.txStarter, s.queries, func(q *database.Queries) error {
+		var txErr error
+		updated, txErr = q.UpdateStory(r.Context(), database.UpdateStoryParams{
+			StoryID:       existing.StoryID,
+			Title:         title,
+			Body:          body,
+			Excerpt:       excerpt,
+			ExcerptIsAuto: excerptIsAuto,
+			IsPublished:   isPublished,
+			PublishedAt:   publishedAt,
+			UpdatedAt:     now,
+		})
+		if txErr != nil {
+			return txErr
+		}
+		if updated.IsPublished {
+			return s.notifier.NotifyStoryPublishedTx(
+				r.Context(),
+				q,
+				updated.StoryID,
+				updated.AuthorID,
+				existing.Username,
+				existing.MinecraftID,
+				updated.Slug,
+				updated.Title,
+				updated.Excerpt,
+				updated.PublishedAt,
+				now.Time,
+			)
+		}
+		return s.notifier.CancelPendingStoryNotificationsTx(r.Context(), q, updated.StoryID)
 	})
 	if err != nil {
 		serverError(w, s.logger, "error updating story", err)
 		return
-	}
-
-	if updated.IsPublished {
-		s.notifier.NotifyStoryPublished(
-			r.Context(),
-			updated.StoryID,
-			updated.AuthorID,
-			existing.Username,
-			existing.MinecraftID,
-			updated.Slug,
-			updated.Title,
-			updated.Excerpt,
-			updated.PublishedAt,
-			now.Time,
-		)
 	}
 
 	respond.WithJSON(w, http.StatusOK, StoryDetail{
@@ -391,7 +412,12 @@ func (s *StoryHandler) DeleteStoryHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if err := s.queries.DeleteStory(r.Context(), existing.StoryID); err != nil {
+	if err := runInTx(r.Context(), s.txStarter, s.queries, func(q *database.Queries) error {
+		if err := q.DeleteStory(r.Context(), existing.StoryID); err != nil {
+			return err
+		}
+		return s.notifier.CancelPendingStoryNotificationsTx(r.Context(), q, existing.StoryID)
+	}); err != nil {
 		serverError(w, s.logger, "error deleting story", err)
 		return
 	}

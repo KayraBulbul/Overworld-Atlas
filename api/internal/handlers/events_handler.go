@@ -27,10 +27,11 @@ const (
 )
 
 type EventsHandler struct {
-	queries  *database.Queries
-	notifier *BotNotifier
-	logger   *slog.Logger
-	now      func() time.Time
+	queries   *database.Queries
+	txStarter TxStarter
+	notifier  *BotNotifier
+	logger    *slog.Logger
+	now       func() time.Time
 }
 
 type EventSummary struct {
@@ -61,6 +62,10 @@ func NewEventsHandler(queries *database.Queries, logger *slog.Logger) *EventsHan
 
 func (e *EventsHandler) SetNotifier(notifier *BotNotifier) {
 	e.notifier = notifier
+}
+
+func (e *EventsHandler) SetTxStarter(txStarter TxStarter) {
+	e.txStarter = txStarter
 }
 
 func deriveEventStatus(startDate, endDate pgtype.Timestamptz, now time.Time) string {
@@ -268,18 +273,43 @@ func (e *EventsHandler) CreateEventHandler(w http.ResponseWriter, r *http.Reques
 		publishedAt = now
 	}
 
-	created, err := e.queries.CreateEvent(r.Context(), database.CreateEventParams{
-		EventID:     eventID,
-		OrganiserID: user.PlayerID,
-		Title:       title,
-		Description: description,
-		Slug:        slug,
-		StartDate:   startDate,
-		EndDate:     endDate,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		IsPublished: isPublished,
-		PublishedAt: publishedAt,
+	var created database.Event
+	err = runInTx(r.Context(), e.txStarter, e.queries, func(q *database.Queries) error {
+		var txErr error
+		created, txErr = q.CreateEvent(r.Context(), database.CreateEventParams{
+			EventID:     eventID,
+			OrganiserID: user.PlayerID,
+			Title:       title,
+			Description: description,
+			Slug:        slug,
+			StartDate:   startDate,
+			EndDate:     endDate,
+			CreatedAt:   now,
+			UpdatedAt:   now,
+			IsPublished: isPublished,
+			PublishedAt: publishedAt,
+		})
+		if txErr != nil {
+			return txErr
+		}
+		if created.IsPublished {
+			return e.notifier.NotifyEventPublishedTx(
+				r.Context(),
+				q,
+				created.EventID,
+				created.OrganiserID,
+				user.MinecraftUsername,
+				user.MinecraftID,
+				created.Slug,
+				created.Title,
+				created.Description,
+				created.StartDate,
+				created.EndDate,
+				created.PublishedAt,
+				nowTime,
+			)
+		}
+		return nil
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -288,23 +318,6 @@ func (e *EventsHandler) CreateEventHandler(w http.ResponseWriter, r *http.Reques
 		}
 		serverError(w, e.logger, "error creating event", err)
 		return
-	}
-
-	if created.IsPublished {
-		e.notifier.NotifyEventPublished(
-			r.Context(),
-			created.EventID,
-			created.OrganiserID,
-			user.MinecraftUsername,
-			user.MinecraftID,
-			created.Slug,
-			created.Title,
-			created.Description,
-			created.StartDate,
-			created.EndDate,
-			created.PublishedAt,
-			nowTime,
-		)
 	}
 
 	respond.WithJSON(w, http.StatusCreated, EventDetail{
@@ -370,36 +383,47 @@ func (e *EventsHandler) UpdateEventHandler(w http.ResponseWriter, r *http.Reques
 		publishedAt = now
 	}
 
-	updated, err := e.queries.UpdateEvent(r.Context(), database.UpdateEventParams{
-		EventID:     existing.EventID,
-		Title:       title,
-		Description: description,
-		StartDate:   startDate,
-		EndDate:     endDate,
-		IsPublished: isPublished,
-		PublishedAt: publishedAt,
-		UpdatedAt:   now,
+	var updated database.Event
+	err = runInTx(r.Context(), e.txStarter, e.queries, func(q *database.Queries) error {
+		var txErr error
+		updated, txErr = q.UpdateEvent(r.Context(), database.UpdateEventParams{
+			EventID:     existing.EventID,
+			Title:       title,
+			Description: description,
+			StartDate:   startDate,
+			EndDate:     endDate,
+			IsPublished: isPublished,
+			PublishedAt: publishedAt,
+			UpdatedAt:   now,
+		})
+		if txErr != nil {
+			return txErr
+		}
+		if updated.IsPublished {
+			if txErr = e.notifier.CancelPendingEventRemindersTx(r.Context(), q, updated.EventID); txErr != nil {
+				return txErr
+			}
+			return e.notifier.NotifyEventPublishedTx(
+				r.Context(),
+				q,
+				updated.EventID,
+				updated.OrganiserID,
+				existing.Username,
+				existing.MinecraftID,
+				updated.Slug,
+				updated.Title,
+				updated.Description,
+				updated.StartDate,
+				updated.EndDate,
+				updated.PublishedAt,
+				nowTime,
+			)
+		}
+		return e.notifier.CancelPendingEventNotificationsTx(r.Context(), q, updated.EventID)
 	})
 	if err != nil {
 		serverError(w, e.logger, "error updating event", err)
 		return
-	}
-
-	if updated.IsPublished {
-		e.notifier.NotifyEventPublished(
-			r.Context(),
-			updated.EventID,
-			updated.OrganiserID,
-			existing.Username,
-			existing.MinecraftID,
-			updated.Slug,
-			updated.Title,
-			updated.Description,
-			updated.StartDate,
-			updated.EndDate,
-			updated.PublishedAt,
-			nowTime,
-		)
 	}
 
 	respond.WithJSON(w, http.StatusOK, EventDetail{
@@ -442,7 +466,12 @@ func (e *EventsHandler) DeleteEventHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := e.queries.DeleteEvent(r.Context(), existing.EventID); err != nil {
+	if err := runInTx(r.Context(), e.txStarter, e.queries, func(q *database.Queries) error {
+		if err := q.DeleteEvent(r.Context(), existing.EventID); err != nil {
+			return err
+		}
+		return e.notifier.CancelPendingEventNotificationsTx(r.Context(), q, existing.EventID)
+	}); err != nil {
 		serverError(w, e.logger, "error deleting event", err)
 		return
 	}

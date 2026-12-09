@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -281,8 +283,9 @@ func TestBotNotifierResolvesAuthorDiscordID(t *testing.T) {
 		).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 
-	notifier.NotifyStoryPublished(
+	if err := notifier.NotifyStoryPublishedTx(
 		context.Background(),
+		nil,
 		storyID,
 		playerID,
 		"Spizl",
@@ -292,9 +295,193 @@ func TestBotNotifierResolvesAuthorDiscordID(t *testing.T) {
 		"Excerpt",
 		pgtype.Timestamptz{Time: now, Valid: true},
 		now,
-	)
+	); err != nil {
+		t.Fatalf("NotifyStoryPublishedTx() error = %v", err)
+	}
 
 	if err := pool.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
 	}
+}
+
+func TestStoryPublishRollsBackOnOutboxFailure(t *testing.T) {
+	pool, queries, logger := newMockQueries(t)
+	notifier := NewBotNotifier(queries, logger)
+	handler := NewStoryHandler(queries, logger)
+	handler.SetTxStarter(pool)
+	handler.SetNotifier(notifier)
+	fixedNow := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	handler.now = func() time.Time { return fixedNow }
+
+	playerID := mustUUID(t, "22222222-2222-4222-8222-222222222222")
+	mcID := mustUUID(t, "44444444-4444-4444-8444-444444444444")
+	nowTS := pgtype.Timestamptz{Time: fixedNow, Valid: true}
+
+	pool.ExpectQuery("SELECT EXISTS").
+		WithArgs("spawn-town").
+		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(false))
+
+	pool.ExpectBegin()
+	pool.ExpectQuery("INSERT INTO stories").
+		WithArgs(
+			pgxmock.AnyArg(), playerID, "Spawn Town", "Long enough story body for validation.",
+			"Long enough story body for validation.", true, "spawn-town", nowTS, nowTS, true, nowTS,
+		).
+		WillReturnRows(pgxmock.NewRows([]string{
+			"story_id", "author_id", "title", "body", "excerpt", "excerpt_is_auto",
+			"slug", "created_at", "updated_at", "is_published", "published_at",
+		}).AddRow(
+			mustUUID(t, "11111111-1111-4111-8111-111111111111"),
+			playerID, "Spawn Town", "Long enough story body for validation.",
+			"Long enough story body for validation.", true, "spawn-town", nowTS, nowTS, true, nowTS,
+		))
+
+	pool.ExpectQuery("FROM users").
+		WithArgs(playerID).
+		WillReturnError(pgx.ErrNoRows)
+
+	pool.ExpectExec("INSERT INTO bot_notifications").
+		WithArgs(pgxmock.AnyArg(), NotificationKindStoryPublished, pgxmock.AnyArg(), pgxmock.AnyArg(), nowTS).
+		WillReturnError(errors.New("simulated outbox write failure"))
+	pool.ExpectRollback()
+
+	body := bytes.NewBufferString(`{"title":"Spawn Town","body":"Long enough story body for validation.","isPublished":true}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/stories", body)
+	req = req.WithContext(auth.WithUser(req.Context(), &auth.SessionUser{
+		Role:              auth.RoleMember,
+		PlayerID:          playerID,
+		MinecraftID:       mcID,
+		MinecraftUsername: "Spizl",
+	}))
+	rec := httptest.NewRecorder()
+	handler.CreateStoryHandler(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500 on outbox tx rollback", rec.Code)
+	}
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestUpdateAndDeleteEventInvalidatePendingRemindersAtomically(t *testing.T) {
+	t.Run("rescheduling published event clears stale pending reminders in tx", func(t *testing.T) {
+		pool, queries, logger := newMockQueries(t)
+		notifier := NewBotNotifier(queries, logger)
+		handler := NewEventsHandler(queries, logger)
+		handler.SetTxStarter(pool)
+		handler.SetNotifier(notifier)
+		fixedNow := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+		handler.now = func() time.Time { return fixedNow }
+
+		eventID := mustUUID(t, "11111111-1111-4111-8111-111111111111")
+		playerID := mustUUID(t, "22222222-2222-4222-8222-222222222222")
+		mcID := mustUUID(t, "44444444-4444-4444-8444-444444444444")
+		nowTS := pgtype.Timestamptz{Time: fixedNow, Valid: true}
+		oldStart := pgtype.Timestamptz{Time: fixedNow.Add(30 * time.Minute), Valid: true}
+		newStart := pgtype.Timestamptz{Time: fixedNow.Add(3 * time.Hour), Valid: true}
+
+		pool.ExpectQuery("FROM events AS e").
+			WithArgs("dragon-night").
+			WillReturnRows(pgxmock.NewRows([]string{
+				"event_id", "organiser_id", "slug", "title", "description", "start_date", "end_date",
+				"is_published", "published_at", "created_at", "updated_at", "minecraft_id", "username",
+			}).AddRow(
+				eventID, playerID, "dragon-night", "Dragon Night", "Bring beds and potions.",
+				oldStart, pgtype.Timestamptz{}, true, nowTS, nowTS, nowTS, mcID, "Spizl",
+			))
+
+		pool.ExpectBegin()
+		pool.ExpectQuery("UPDATE events").
+			WithArgs(eventID, "Dragon Night (Moved)", "Rescheduled by three hours.", newStart, pgtype.Timestamptz{}, true, nowTS, nowTS).
+			WillReturnRows(pgxmock.NewRows([]string{
+				"event_id", "organiser_id", "title", "description", "slug", "start_date", "end_date",
+				"created_at", "updated_at", "is_published", "published_at",
+			}).AddRow(
+				eventID, playerID, "Dragon Night (Moved)", "Rescheduled by three hours.", "dragon-night",
+				newStart, pgtype.Timestamptz{}, nowTS, nowTS, true, nowTS,
+			))
+		pool.ExpectExec("DELETE FROM bot_notifications").
+			WithArgs("event_reminder_1h:11111111-1111-4111-8111-111111111111:").
+			WillReturnResult(pgxmock.NewResult("DELETE", 1))
+		pool.ExpectQuery("FROM users").
+			WithArgs(playerID).
+			WillReturnError(pgx.ErrNoRows)
+		pool.ExpectExec("INSERT INTO bot_notifications").
+			WithArgs(pgxmock.AnyArg(), NotificationKindEventPublished, pgtype.Text{String: "event_published:11111111-1111-4111-8111-111111111111", Valid: true}, pgxmock.AnyArg(), nowTS).
+			WillReturnResult(pgxmock.NewResult("INSERT", 0))
+		pool.ExpectCommit()
+
+		payload := `{"title":"Dragon Night (Moved)","description":"Rescheduled by three hours.","startDate":"` + newStart.Time.Format(time.RFC3339) + `","isPublished":true}`
+		req := httptest.NewRequest(http.MethodPatch, "/api/v1/events/dragon-night", bytes.NewBufferString(payload))
+		req.SetPathValue("slug", "dragon-night")
+		req = req.WithContext(auth.WithUser(req.Context(), &auth.SessionUser{
+			Role:              auth.RoleMember,
+			PlayerID:          playerID,
+			MinecraftID:       mcID,
+			MinecraftUsername: "Spizl",
+		}))
+		rec := httptest.NewRecorder()
+		handler.UpdateEventHandler(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+		}
+		if err := pool.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet expectations: %v", err)
+		}
+	})
+
+	t.Run("deleting event clears pending reminders and publish notifications in tx", func(t *testing.T) {
+		pool, queries, logger := newMockQueries(t)
+		notifier := NewBotNotifier(queries, logger)
+		handler := NewEventsHandler(queries, logger)
+		handler.SetTxStarter(pool)
+		handler.SetNotifier(notifier)
+
+		eventID := mustUUID(t, "11111111-1111-4111-8111-111111111111")
+		playerID := mustUUID(t, "22222222-2222-4222-8222-222222222222")
+		mcID := mustUUID(t, "44444444-4444-4444-8444-444444444444")
+		nowTS := pgtype.Timestamptz{Time: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC), Valid: true}
+
+		pool.ExpectQuery("FROM events AS e").
+			WithArgs("dragon-night").
+			WillReturnRows(pgxmock.NewRows([]string{
+				"event_id", "organiser_id", "slug", "title", "description", "start_date", "end_date",
+				"is_published", "published_at", "created_at", "updated_at", "minecraft_id", "username",
+			}).AddRow(
+				eventID, playerID, "dragon-night", "Dragon Night", "Bring beds and potions.",
+				nowTS, pgtype.Timestamptz{}, true, nowTS, nowTS, nowTS, mcID, "Spizl",
+			))
+
+		pool.ExpectBegin()
+		pool.ExpectExec("DELETE FROM events").
+			WithArgs(eventID).
+			WillReturnResult(pgxmock.NewResult("DELETE", 1))
+		pool.ExpectExec("DELETE FROM bot_notifications").
+			WithArgs("event_reminder_1h:11111111-1111-4111-8111-111111111111:").
+			WillReturnResult(pgxmock.NewResult("DELETE", 1))
+		pool.ExpectExec("DELETE FROM bot_notifications").
+			WithArgs("event_published:11111111-1111-4111-8111-111111111111").
+			WillReturnResult(pgxmock.NewResult("DELETE", 1))
+		pool.ExpectCommit()
+
+		req := httptest.NewRequest(http.MethodDelete, "/api/v1/events/dragon-night", nil)
+		req.SetPathValue("slug", "dragon-night")
+		req = req.WithContext(auth.WithUser(req.Context(), &auth.SessionUser{
+			Role:              auth.RoleMember,
+			PlayerID:          playerID,
+			MinecraftID:       mcID,
+			MinecraftUsername: "Spizl",
+		}))
+		rec := httptest.NewRecorder()
+		handler.DeleteEventHandler(rec, req)
+
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+		}
+		if err := pool.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet expectations: %v", err)
+		}
+	})
 }

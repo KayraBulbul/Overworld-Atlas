@@ -44,8 +44,25 @@ type eventNotificationPayload struct {
 	Organiser   notificationActor  `json:"organiser"`
 }
 
-// BotNotifier enqueues deduplicated outbox notifications for the Discord bot.
-// All notification calls are best-effort so bot delivery issues never fail user writes.
+// runInTx runs fn inside a PostgreSQL transaction when txStarter is configured,
+// or directly against queries when txStarter is nil (e.g. unit tests without tx mocks).
+func runInTx(ctx context.Context, txStarter TxStarter, queries *database.Queries, fn func(q *database.Queries) error) error {
+	if txStarter == nil {
+		return fn(queries)
+	}
+	tx, err := txStarter.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := fn(queries.WithTx(tx)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// BotNotifier enqueues and invalidates deduplicated outbox notifications for the Discord bot.
 type BotNotifier struct {
 	queries *database.Queries
 	logger  *slog.Logger
@@ -61,8 +78,25 @@ func NewBotNotifier(queries *database.Queries, logger *slog.Logger) *BotNotifier
 	}
 }
 
-func (n *BotNotifier) Enqueue(ctx context.Context, kind, dedupeKey string, payload any, now time.Time) error {
-	if n == nil || n.queries == nil {
+func (n *BotNotifier) resolveQueries(q *database.Queries) *database.Queries {
+	if q != nil {
+		return q
+	}
+	if n != nil {
+		return n.queries
+	}
+	return nil
+}
+
+func (n *BotNotifier) EnqueueWithQueries(
+	ctx context.Context,
+	q *database.Queries,
+	kind, dedupeKey string,
+	payload any,
+	now time.Time,
+) error {
+	target := n.resolveQueries(q)
+	if target == nil {
 		return nil
 	}
 
@@ -81,7 +115,7 @@ func (n *BotNotifier) Enqueue(ctx context.Context, kind, dedupeKey string, paylo
 		dedupe = pgtype.Text{String: dedupeKey, Valid: true}
 	}
 
-	return n.queries.EnqueueBotNotification(ctx, database.EnqueueBotNotificationParams{
+	return target.EnqueueBotNotification(ctx, database.EnqueueBotNotificationParams{
 		NotificationID: notificationID,
 		Kind:           kind,
 		DedupeKey:      dedupe,
@@ -90,26 +124,32 @@ func (n *BotNotifier) Enqueue(ctx context.Context, kind, dedupeKey string, paylo
 	})
 }
 
-func (n *BotNotifier) lookupPlayerDiscordID(ctx context.Context, playerID pgtype.UUID) *string {
-	if n == nil || n.queries == nil || !playerID.Valid {
-		return nil
-	}
-	user, err := n.queries.GetUserByPlayerID(ctx, playerID)
-	if err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) {
-			n.logger.Warn("failed to resolve discord id for notification", "error", err)
-		}
-		return nil
-	}
-	if user.DiscordID == "" {
-		return nil
-	}
-	id := user.DiscordID
-	return &id
+func (n *BotNotifier) Enqueue(ctx context.Context, kind, dedupeKey string, payload any, now time.Time) error {
+	return n.EnqueueWithQueries(ctx, nil, kind, dedupeKey, payload, now)
 }
 
-func (n *BotNotifier) NotifyStoryPublished(
+func (n *BotNotifier) lookupPlayerDiscordID(ctx context.Context, q *database.Queries, playerID pgtype.UUID) (*string, error) {
+	target := n.resolveQueries(q)
+	if target == nil || !playerID.Valid {
+		return nil, nil
+	}
+	user, err := target.GetUserByPlayerID(ctx, playerID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("resolve discord id for notification: %w", err)
+	}
+	if user.DiscordID == "" {
+		return nil, nil
+	}
+	id := user.DiscordID
+	return &id, nil
+}
+
+func (n *BotNotifier) NotifyStoryPublishedTx(
 	ctx context.Context,
+	q *database.Queries,
 	storyID pgtype.UUID,
 	authorPlayerID pgtype.UUID,
 	authorUsername string,
@@ -117,9 +157,13 @@ func (n *BotNotifier) NotifyStoryPublished(
 	slug, title, excerpt string,
 	publishedAt pgtype.Timestamptz,
 	now time.Time,
-) {
-	if n == nil || n.queries == nil || !storyID.Valid {
-		return
+) error {
+	if n == nil || !storyID.Valid {
+		return nil
+	}
+	discordID, err := n.lookupPlayerDiscordID(ctx, q, authorPlayerID)
+	if err != nil {
+		return err
 	}
 	payload := storyPublishedPayload{
 		Slug:        slug,
@@ -129,17 +173,16 @@ func (n *BotNotifier) NotifyStoryPublished(
 		Author: notificationActor{
 			Username:    authorUsername,
 			MinecraftID: authorMinecraftID,
-			DiscordID:   n.lookupPlayerDiscordID(ctx, authorPlayerID),
+			DiscordID:   discordID,
 		},
 	}
 	dedupeKey := "story_published:" + auth.FormatUUID(storyID)
-	if err := n.Enqueue(ctx, NotificationKindStoryPublished, dedupeKey, payload, now); err != nil {
-		n.logger.Warn("failed to enqueue story published notification", "slug", slug, "error", err)
-	}
+	return n.EnqueueWithQueries(ctx, q, NotificationKindStoryPublished, dedupeKey, payload, now)
 }
 
-func (n *BotNotifier) NotifyEventPublished(
+func (n *BotNotifier) NotifyEventPublishedTx(
 	ctx context.Context,
+	q *database.Queries,
 	eventID pgtype.UUID,
 	organiserPlayerID pgtype.UUID,
 	organiserUsername string,
@@ -147,9 +190,13 @@ func (n *BotNotifier) NotifyEventPublished(
 	slug, title, description string,
 	startDate, endDate, publishedAt pgtype.Timestamptz,
 	now time.Time,
-) {
-	if n == nil || n.queries == nil || !eventID.Valid {
-		return
+) error {
+	if n == nil || !eventID.Valid {
+		return nil
+	}
+	discordID, err := n.lookupPlayerDiscordID(ctx, q, organiserPlayerID)
+	if err != nil {
+		return err
 	}
 	payload := eventNotificationPayload{
 		Slug:        slug,
@@ -161,13 +208,38 @@ func (n *BotNotifier) NotifyEventPublished(
 		Organiser: notificationActor{
 			Username:    organiserUsername,
 			MinecraftID: organiserMinecraftID,
-			DiscordID:   n.lookupPlayerDiscordID(ctx, organiserPlayerID),
+			DiscordID:   discordID,
 		},
 	}
 	dedupeKey := "event_published:" + auth.FormatUUID(eventID)
-	if err := n.Enqueue(ctx, NotificationKindEventPublished, dedupeKey, payload, now); err != nil {
-		n.logger.Warn("failed to enqueue event published notification", "slug", slug, "error", err)
+	return n.EnqueueWithQueries(ctx, q, NotificationKindEventPublished, dedupeKey, payload, now)
+}
+
+func (n *BotNotifier) CancelPendingStoryNotificationsTx(ctx context.Context, q *database.Queries, storyID pgtype.UUID) error {
+	target := n.resolveQueries(q)
+	if n == nil || target == nil || !storyID.Valid {
+		return nil
 	}
+	return target.DeletePendingBotNotificationsByDedupePrefix(ctx, "story_published:"+auth.FormatUUID(storyID))
+}
+
+func (n *BotNotifier) CancelPendingEventRemindersTx(ctx context.Context, q *database.Queries, eventID pgtype.UUID) error {
+	target := n.resolveQueries(q)
+	if n == nil || target == nil || !eventID.Valid {
+		return nil
+	}
+	return target.DeletePendingBotNotificationsByDedupePrefix(ctx, "event_reminder_1h:"+auth.FormatUUID(eventID)+":")
+}
+
+func (n *BotNotifier) CancelPendingEventNotificationsTx(ctx context.Context, q *database.Queries, eventID pgtype.UUID) error {
+	target := n.resolveQueries(q)
+	if n == nil || target == nil || !eventID.Valid {
+		return nil
+	}
+	if err := target.DeletePendingBotNotificationsByDedupePrefix(ctx, "event_reminder_1h:"+auth.FormatUUID(eventID)+":"); err != nil {
+		return err
+	}
+	return target.DeletePendingBotNotificationsByDedupePrefix(ctx, "event_published:"+auth.FormatUUID(eventID))
 }
 
 func (n *BotNotifier) EnqueueDueEventReminders(ctx context.Context, now time.Time, window time.Duration) error {

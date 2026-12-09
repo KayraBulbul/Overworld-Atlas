@@ -11,6 +11,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deletePendingBotNotificationsByDedupePrefix = `-- name: DeletePendingBotNotificationsByDedupePrefix :exec
+DELETE FROM bot_notifications
+WHERE
+  delivered_at IS NULL
+  AND STARTS_WITH(dedupe_key, $1::text)
+`
+
+func (q *Queries) DeletePendingBotNotificationsByDedupePrefix(ctx context.Context, dedupePrefix string) error {
+	_, err := q.db.Exec(ctx, deletePendingBotNotificationsByDedupePrefix, dedupePrefix)
+	return err
+}
+
 const enqueueBotNotification = `-- name: EnqueueBotNotification :exec
 INSERT INTO bot_notifications (
   notification_id,

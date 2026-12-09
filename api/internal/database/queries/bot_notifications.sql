@@ -25,3 +25,9 @@ UPDATE bot_notifications
 SET delivered_at = COALESCE(delivered_at, $2)
 WHERE notification_id = $1
 RETURNING notification_id;
+
+-- name: DeletePendingBotNotificationsByDedupePrefix :exec
+DELETE FROM bot_notifications
+WHERE
+  delivered_at IS NULL
+  AND STARTS_WITH(dedupe_key, sqlc.arg(dedupe_prefix)::text);

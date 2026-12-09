@@ -86,8 +86,10 @@ func newRouter(deps routerDeps) http.Handler {
 	botNotifier := handlers.NewBotNotifier(deps.dbQueries, deps.logger)
 	internalHandler := handlers.NewInternalHandler(deps.dbQueries, botNotifier, deps.logger)
 	storyHandler := handlers.NewStoryHandler(deps.dbQueries, deps.logger)
+	storyHandler.SetTxStarter(deps.txStarter)
 	storyHandler.SetNotifier(botNotifier)
 	eventsHandler := handlers.NewEventsHandler(deps.dbQueries, deps.logger)
+	eventsHandler.SetTxStarter(deps.txStarter)
 	eventsHandler.SetNotifier(botNotifier)
 	playerHandler := handlers.NewPlayerHandler(deps.dbQueries, deps.logger)
 
