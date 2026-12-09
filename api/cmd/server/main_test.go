@@ -116,6 +116,8 @@ func TestHealthRouteAndCORS(t *testing.T) {
 		}{
 			{http.MethodPost, "/api/v1/auth/logout"},
 			{http.MethodPatch, "/api/v1/account/preferences"},
+			{http.MethodPost, "/api/v1/account/minecraft"},
+			{http.MethodDelete, "/api/v1/account/minecraft"},
 			{http.MethodPost, "/api/v1/stories"},
 			{http.MethodPatch, "/api/v1/stories/test"},
 			{http.MethodDelete, "/api/v1/stories/test"},

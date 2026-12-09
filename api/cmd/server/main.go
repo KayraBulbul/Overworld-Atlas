@@ -81,7 +81,7 @@ func newRouter(deps routerDeps) http.Handler {
 		deps.adminDiscordIDs,
 		deps.logger,
 	)
-	accountHandler := handlers.NewAccountHandler(deps.dbQueries, deps.logger)
+	accountHandler := handlers.NewAccountHandler(deps.dbQueries, deps.txStarter, deps.mojangClient, deps.logger)
 	adminHandler := handlers.NewAdminHandler(deps.dbQueries, deps.txStarter, deps.mojangClient, deps.logger)
 	botNotifier := handlers.NewBotNotifier(deps.dbQueries, deps.logger)
 	internalHandler := handlers.NewInternalHandler(deps.dbQueries, botNotifier, deps.logger)
@@ -133,6 +133,8 @@ func newRouter(deps routerDeps) http.Handler {
 			r.Use(auth.RequireAuth)
 
 			r.Patch("/account/preferences", accountHandler.UpdatePreferencesHandler)
+			r.Post("/account/minecraft", accountHandler.LinkMinecraftHandler)
+			r.Delete("/account/minecraft", accountHandler.UnlinkMinecraftHandler)
 			r.Get("/account/stories", accountHandler.ListMyStoriesHandler)
 			r.Get("/account/events", accountHandler.ListMyEventsHandler)
 		})

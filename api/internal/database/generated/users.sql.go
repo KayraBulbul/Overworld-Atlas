@@ -457,6 +457,37 @@ func (q *Queries) UpdateUserDiscordProfile(ctx context.Context, arg UpdateUserDi
 	return i, err
 }
 
+const updateUserPlayerID = `-- name: UpdateUserPlayerID :one
+UPDATE users
+SET
+  player_id = $2,
+  updated_at = $3
+WHERE user_id = $1
+RETURNING
+  user_id,
+  player_id,
+  updated_at
+`
+
+type UpdateUserPlayerIDParams struct {
+	UserID    pgtype.UUID        `json:"user_id"`
+	PlayerID  pgtype.UUID        `json:"player_id"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type UpdateUserPlayerIDRow struct {
+	UserID    pgtype.UUID        `json:"user_id"`
+	PlayerID  pgtype.UUID        `json:"player_id"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) UpdateUserPlayerID(ctx context.Context, arg UpdateUserPlayerIDParams) (UpdateUserPlayerIDRow, error) {
+	row := q.db.QueryRow(ctx, updateUserPlayerID, arg.UserID, arg.PlayerID, arg.UpdatedAt)
+	var i UpdateUserPlayerIDRow
+	err := row.Scan(&i.UserID, &i.PlayerID, &i.UpdatedAt)
+	return i, err
+}
+
 const updateUserThemePreference = `-- name: UpdateUserThemePreference :one
 UPDATE users
 SET

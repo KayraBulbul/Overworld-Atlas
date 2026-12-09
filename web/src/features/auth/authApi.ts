@@ -107,6 +107,18 @@ export function updateAccountPreferences(
   })
 }
 
+export function linkAccountMinecraft(
+  minecraftUsername: string,
+): Promise<{ user: AuthUser }> {
+  return mutateApi<{ user: AuthUser }>('/account/minecraft', 'POST', {
+    minecraftUsername,
+  })
+}
+
+export function unlinkAccountMinecraft(): Promise<{ user: AuthUser }> {
+  return mutateApi<{ user: AuthUser }>('/account/minecraft', 'DELETE')
+}
+
 export function fetchAccountStories(
   signal?: AbortSignal,
 ): Promise<{ stories: AccountStoryItem[] }> {

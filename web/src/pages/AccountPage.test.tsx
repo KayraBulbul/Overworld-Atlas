@@ -156,4 +156,184 @@ describe('AccountPage', () => {
     await user.click(screen.getByRole('button', { name: 'Dark charcoal' }))
     expect(persistTheme).toHaveBeenCalledWith('dark')
   })
+
+  it('allows an unlinked member to link their Minecraft account from the account card', async () => {
+    const user = userEvent.setup()
+    const unlinkedMember: AuthUser = {
+      userId: '00000000-0000-0000-0000-000000000002',
+      discordId: '222222222222222222',
+      discordUsername: 'moss_dc',
+      discordGlobalName: 'Moss',
+      discordAvatarUrl: null,
+      role: 'member',
+      themePreference: null,
+      player: null,
+      canAuthor: false,
+    }
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((input, init) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        if (url.endsWith('/account/minecraft') && init?.method === 'POST') {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                user: {
+                  ...unlinkedMember,
+                  player: {
+                    playerId: '00000000-0000-0000-0000-000000000202',
+                    minecraftId: '10000000-0000-0000-0000-000000000202',
+                    username: 'MossByte',
+                  },
+                  canAuthor: true,
+                },
+              }),
+              {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+              },
+            ),
+          )
+        }
+        if (url.endsWith('/account/stories')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ stories: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          )
+        }
+        if (url.endsWith('/account/events')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ events: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          )
+        }
+        return Promise.resolve(new Response(null, { status: 204 }))
+      })
+
+    renderWithQueryClient(
+      <MemoryRouter initialEntries={['/account']}>
+        <AuthContext
+          value={{
+            user: unlinkedMember,
+            isLoading: false,
+            isError: false,
+            persistThemePreference: () => {},
+          }}
+        >
+          <ThemeProvider>
+            <AccessPreviewProvider>
+              <AccountPage />
+            </AccessPreviewProvider>
+          </ThemeProvider>
+        </AuthContext>
+      </MemoryRouter>,
+    )
+
+    expect(
+      screen.queryByText(/An admin needs to link your Minecraft account/i),
+    ).not.toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Link Minecraft account' }),
+    )
+
+    await user.type(
+      screen.getByLabelText('Minecraft Java username'),
+      'MossByte',
+    )
+    await user.click(screen.getByRole('button', { name: 'Link account' }))
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/v1/account/minecraft',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ minecraftUsername: 'MossByte' }),
+        }),
+      )
+    })
+  })
+
+  it('allows a linked user to unlink their Minecraft account', async () => {
+    const user = userEvent.setup()
+    const linkedMember: AuthUser = {
+      ...adminUser,
+      role: 'member',
+    }
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((input, init) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        if (url.endsWith('/account/minecraft') && init?.method === 'DELETE') {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                user: {
+                  ...linkedMember,
+                  player: null,
+                  canAuthor: false,
+                },
+              }),
+              {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+              },
+            ),
+          )
+        }
+        if (url.endsWith('/account/stories')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ stories: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          )
+        }
+        if (url.endsWith('/account/events')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ events: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          )
+        }
+        return Promise.resolve(new Response(null, { status: 204 }))
+      })
+
+    renderWithQueryClient(
+      <MemoryRouter initialEntries={['/account']}>
+        <AuthContext
+          value={{
+            user: linkedMember,
+            isLoading: false,
+            isError: false,
+            persistThemePreference: () => {},
+          }}
+        >
+          <ThemeProvider>
+            <AccessPreviewProvider>
+              <AccountPage />
+            </AccessPreviewProvider>
+          </ThemeProvider>
+        </AuthContext>
+      </MemoryRouter>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Unlink' }))
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/v1/account/minecraft',
+        expect.objectContaining({
+          method: 'DELETE',
+        }),
+      )
+    })
+  })
 })

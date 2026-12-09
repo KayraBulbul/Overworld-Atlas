@@ -242,10 +242,11 @@ func (h *AdminHandler) preparePlayerSpec(
 }
 
 // resolveOrCreatePlayerInTx resolves or inserts the player inside an active DB transaction.
-func (h *AdminHandler) resolveOrCreatePlayerInTx(
+func resolveOrCreatePlayerInTx(
 	ctx context.Context,
 	w http.ResponseWriter,
 	q *database.Queries,
+	logger *slog.Logger,
 	spec preparedPlayerSpec,
 	targetUserID pgtype.UUID,
 	now pgtype.Timestamptz,
@@ -263,7 +264,7 @@ func (h *AdminHandler) resolveOrCreatePlayerInTx(
 			return pgtype.UUID{}, false
 		}
 		if err != nil {
-			serverError(w, h.logger, "error looking up player by id", err)
+			serverError(w, logger, "error looking up player by id", err)
 			return pgtype.UUID{}, false
 		}
 		resolvedPlayerID = player.PlayerID
@@ -281,12 +282,12 @@ func (h *AdminHandler) resolveOrCreatePlayerInTx(
 			if mcErr == nil {
 				resolvedPlayerID = byMC.PlayerID
 			} else if !errors.Is(mcErr, pgx.ErrNoRows) {
-				serverError(w, h.logger, "error checking player by minecraft id", mcErr)
+				serverError(w, logger, "error checking player by minecraft id", mcErr)
 				return pgtype.UUID{}, false
 			} else {
 				newPlayerID, idErr := auth.NewUUID()
 				if idErr != nil {
-					serverError(w, h.logger, "error generating player id", idErr)
+					serverError(w, logger, "error generating player id", idErr)
 					return pgtype.UUID{}, false
 				}
 				createdPlayer, createErr := q.CreatePlayer(ctx, database.CreatePlayerParams{
@@ -301,13 +302,13 @@ func (h *AdminHandler) resolveOrCreatePlayerInTx(
 						respond.WithError(w, http.StatusConflict, "player_conflict", "That Minecraft player already exists.")
 						return pgtype.UUID{}, false
 					}
-					serverError(w, h.logger, "error creating player record", createErr)
+					serverError(w, logger, "error creating player record", createErr)
 					return pgtype.UUID{}, false
 				}
 				resolvedPlayerID = createdPlayer.PlayerID
 			}
 		default:
-			serverError(w, h.logger, "error looking up player by username", err)
+			serverError(w, logger, "error looking up player by username", err)
 			return pgtype.UUID{}, false
 		}
 	}
@@ -319,7 +320,7 @@ func (h *AdminHandler) resolveOrCreatePlayerInTx(
 			return pgtype.UUID{}, false
 		}
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			serverError(w, h.logger, "error checking player link", err)
+			serverError(w, logger, "error checking player link", err)
 			return pgtype.UUID{}, false
 		}
 	}
@@ -347,13 +348,13 @@ func (h *AdminHandler) guardAdminDemotion(ctx context.Context, w http.ResponseWr
 	return true
 }
 
-func (h *AdminHandler) beginTx(ctx context.Context, w http.ResponseWriter) (*database.Queries, func() error, func(), bool) {
-	if h.txStarter == nil {
-		return h.queries, func() error { return nil }, func() {}, true
+func beginHandlerTx(ctx context.Context, w http.ResponseWriter, txStarter TxStarter, queries *database.Queries, logger *slog.Logger) (*database.Queries, func() error, func(), bool) {
+	if txStarter == nil {
+		return queries, func() error { return nil }, func() {}, true
 	}
-	tx, err := h.txStarter.Begin(ctx)
+	tx, err := txStarter.Begin(ctx)
 	if err != nil {
-		serverError(w, h.logger, "error starting database transaction", err)
+		serverError(w, logger, "error starting database transaction", err)
 		return nil, nil, nil, false
 	}
 	committed := false
@@ -369,7 +370,11 @@ func (h *AdminHandler) beginTx(ctx context.Context, w http.ResponseWriter) (*dat
 			_ = tx.Rollback(context.Background())
 		}
 	}
-	return h.queries.WithTx(tx), commit, rollback, true
+	return queries.WithTx(tx), commit, rollback, true
+}
+
+func (h *AdminHandler) beginTx(ctx context.Context, w http.ResponseWriter) (*database.Queries, func() error, func(), bool) {
+	return beginHandlerTx(ctx, w, h.txStarter, h.queries, h.logger)
 }
 
 // CreateMemberHandler pre-registers a new community account by Discord ID (create-only; 409 if already exists).
@@ -416,7 +421,7 @@ func (h *AdminHandler) CreateMemberHandler(w http.ResponseWriter, r *http.Reques
 	}
 
 	now := pgtype.Timestamptz{Time: h.now().UTC(), Valid: true}
-	nextPlayerID, ok := h.resolveOrCreatePlayerInTx(r.Context(), w, q, playerSpec, pgtype.UUID{}, now)
+	nextPlayerID, ok := resolveOrCreatePlayerInTx(r.Context(), w, q, h.logger, playerSpec, pgtype.UUID{}, now)
 	if !ok {
 		return
 	}
@@ -547,7 +552,7 @@ func (h *AdminHandler) UpdateMemberHandler(w http.ResponseWriter, r *http.Reques
 	if req.UnlinkPlayer {
 		nextPlayerID = pgtype.UUID{}
 	} else if playerSpec.hasLink {
-		resolved, ok := h.resolveOrCreatePlayerInTx(r.Context(), w, q, playerSpec, existing.UserID, now)
+		resolved, ok := resolveOrCreatePlayerInTx(r.Context(), w, q, h.logger, playerSpec, existing.UserID, now)
 		if !ok {
 			return
 		}

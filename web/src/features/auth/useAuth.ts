@@ -5,7 +5,9 @@ import {
   fetchAccountStories,
   fetchAdminMembers,
   fetchCurrentUser,
+  linkAccountMinecraft,
   logoutSession,
+  unlinkAccountMinecraft,
   updateAccountPreferences,
   updateAdminMember,
   type AdminCreateMemberPayload,
@@ -49,6 +51,43 @@ export function useLogout() {
 export function useUpdateThemePreference() {
   return useMutation({
     mutationFn: (theme: Theme | null) => updateAccountPreferences(theme),
+  })
+}
+
+export function useLinkMinecraftAccount() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (minecraftUsername: string) =>
+      linkAccountMinecraft(minecraftUsername),
+    onSuccess: (data) => {
+      queryClient.setQueryData<AuthMeResponse>(authMeQueryKey, {
+        user: data.user,
+      })
+      void queryClient.invalidateQueries({ queryKey: authMeQueryKey })
+      void queryClient.invalidateQueries({ queryKey: accountStoriesQueryKey })
+      void queryClient.invalidateQueries({ queryKey: accountEventsQueryKey })
+      void queryClient.invalidateQueries({ queryKey: adminMembersQueryKey })
+      void queryClient.invalidateQueries({ queryKey: ['players'] })
+    },
+  })
+}
+
+export function useUnlinkMinecraftAccount() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () => unlinkAccountMinecraft(),
+    onSuccess: (data) => {
+      queryClient.setQueryData<AuthMeResponse>(authMeQueryKey, {
+        user: data.user,
+      })
+      void queryClient.invalidateQueries({ queryKey: authMeQueryKey })
+      void queryClient.invalidateQueries({ queryKey: accountStoriesQueryKey })
+      void queryClient.invalidateQueries({ queryKey: accountEventsQueryKey })
+      void queryClient.invalidateQueries({ queryKey: adminMembersQueryKey })
+      void queryClient.invalidateQueries({ queryKey: ['players'] })
+    },
   })
 }
 

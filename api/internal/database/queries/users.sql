@@ -103,6 +103,17 @@ RETURNING
   theme_preference,
   updated_at;
 
+-- name: UpdateUserPlayerID :one
+UPDATE users
+SET
+  player_id = $2,
+  updated_at = $3
+WHERE user_id = $1
+RETURNING
+  user_id,
+  player_id,
+  updated_at;
+
 -- name: UpdateUserAdminFields :one
 UPDATE users
 SET

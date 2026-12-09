@@ -296,7 +296,7 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 	mojangStub := stubMojang{profile: mojang.Profile{ID: friendMCID, Name: "MossByte"}}
 
 	authH := NewAuthHandler(queries, sessions, discordStub, "https://wemissher.com", map[string]struct{}{"111111111111111111": {}}, logger)
-	accountH := NewAccountHandler(queries, logger)
+	accountH := NewAccountHandler(queries, tx, mojangStub, logger)
 	adminH := NewAdminHandler(queries, tx, mojangStub, logger)
 	storyH := NewStoryHandler(queries, logger)
 	eventH := NewEventsHandler(queries, logger)
@@ -310,6 +310,8 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 	r.Post("/auth/logout", authH.LogoutHandler)
 	r.With(sessions.OptionalAuth).Get("/auth/me", authH.GetMeHandler)
 	r.With(sessions.OptionalAuth, auth.RequireAuth).Patch("/account/preferences", accountH.UpdatePreferencesHandler)
+	r.With(sessions.OptionalAuth, auth.RequireAuth).Post("/account/minecraft", accountH.LinkMinecraftHandler)
+	r.With(sessions.OptionalAuth, auth.RequireAuth).Delete("/account/minecraft", accountH.UnlinkMinecraftHandler)
 	r.With(sessions.OptionalAuth, auth.RequireAuth).Get("/account/stories", accountH.ListMyStoriesHandler)
 	r.With(sessions.OptionalAuth, auth.RequireRole(auth.RoleAdmin)).Post("/admin/members", adminH.CreateMemberHandler)
 	r.With(sessions.OptionalAuth, auth.RequireRole(auth.RoleAdmin)).Patch("/admin/members/{userId}", adminH.UpdateMemberHandler)

@@ -9,6 +9,7 @@ import {
 import { ConfirmDialog } from '../components/content/ConfirmDialog'
 import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
+import { AccessDialog } from '../features/access/AccessDialog'
 import { useAccessPreview } from '../features/access/accessContext'
 import {
   discordLoginUrl,
@@ -22,7 +23,9 @@ import {
   useAccountStories,
   useAdminMembers,
   useCreateAdminMember,
+  useLinkMinecraftAccount,
   useLogout,
+  useUnlinkMinecraftAccount,
   useUpdateAdminMember,
 } from '../features/auth/useAuth'
 import { useDeleteEvent } from '../features/events/useEvents'
@@ -47,9 +50,14 @@ export function AccountPage() {
   const { openJoinPreview } = useAccessPreview()
   const { theme, setTheme } = useTheme()
   const logoutMutation = useLogout()
+  const linkMinecraftMutation = useLinkMinecraftAccount()
+  const unlinkMinecraftMutation = useUnlinkMinecraftAccount()
   const deleteStoryMutation = useDeleteStory()
   const deleteEventMutation = useDeleteEvent()
   const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null)
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false)
+  const [linkUsername, setLinkUsername] = useState('')
+  const [linkError, setLinkError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
   const storiesQuery = useAccountStories(Boolean(user))
@@ -65,6 +73,41 @@ export function AccountPage() {
         error instanceof ApiError
           ? error.message
           : 'Unable to log out right now. Please try again.',
+      )
+    }
+  }
+
+  async function handleLinkMinecraftSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setLinkError(null)
+    const trimmed = linkUsername.trim()
+    if (!trimmed) {
+      setLinkError('Enter your Minecraft Java username.')
+      return
+    }
+    try {
+      await linkMinecraftMutation.mutateAsync(trimmed)
+      setLinkDialogOpen(false)
+      setLinkUsername('')
+      setLinkError(null)
+    } catch (error) {
+      setLinkError(
+        error instanceof ApiError
+          ? error.message
+          : 'Unable to link your Minecraft account right now.',
+      )
+    }
+  }
+
+  async function handleUnlinkMinecraft() {
+    setActionError(null)
+    try {
+      await unlinkMinecraftMutation.mutateAsync()
+    } catch (error) {
+      setActionError(
+        error instanceof ApiError
+          ? error.message
+          : 'Unable to unlink your Minecraft account right now.',
       )
     }
   }
@@ -182,24 +225,43 @@ export function AccountPage() {
                 <div className="account-meta-block">
                   <p className="eyebrow">Linked Minecraft profile</p>
                   {user.player ? (
-                    <div className="account-linked-player">
-                      <PlayerHead uuid={user.player.minecraftId} />
-                      <div>
-                        <strong>{user.player.username}</strong>
-                        <span>Author &amp; organiser attribution</span>
+                    <div className="account-linked-player-row">
+                      <div className="account-linked-player">
+                        <PlayerHead uuid={user.player.minecraftId} />
+                        <div>
+                          <strong>{user.player.username}</strong>
+                          <span>Author &amp; organiser attribution</span>
+                        </div>
                       </div>
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        disabled={unlinkMinecraftMutation.isPending}
+                        onClick={() => void handleUnlinkMinecraft()}
+                      >
+                        {unlinkMinecraftMutation.isPending
+                          ? 'Unlinking...'
+                          : 'Unlink'}
+                      </button>
                     </div>
                   ) : (
-                    <p className="account-unlinked-note">
-                      No Minecraft profile is linked yet.{' '}
-                      {user.role === 'admin'
-                        ? 'Link your player record below in the Admin panel to start publishing stories and events.'
-                        : 'An admin needs to link your Minecraft account before you can publish.'}
-                    </p>
+                    <div className="account-unlinked-actions">
+                      <button
+                        className="primary-button"
+                        type="button"
+                        onClick={() => {
+                          setLinkError(null)
+                          setLinkUsername('')
+                          setLinkDialogOpen(true)
+                        }}
+                      >
+                        Link Minecraft account
+                      </button>
+                    </div>
                   )}
                 </div>
 
-                <div className="account-meta-block">
+                <div className="account-meta-block account-meta-block-end">
                   <p className="eyebrow">Theme preference</p>
                   <p className="account-subtext">
                     Saved to your account and synced across devices.
@@ -425,6 +487,73 @@ export function AccountPage() {
           </div>
         )}
       </section>
+
+      <AccessDialog
+        open={linkDialogOpen}
+        onClose={() => {
+          if (!linkMinecraftMutation.isPending) {
+            setLinkDialogOpen(false)
+            setLinkError(null)
+          }
+        }}
+        className="link-minecraft-dialog"
+        closeLabel="Close link Minecraft dialog"
+        titleId="link-minecraft-dialog-title"
+        descriptionId="link-minecraft-dialog-description"
+      >
+        <p className="eyebrow">Minecraft Java Edition</p>
+        <h2 id="link-minecraft-dialog-title">Link Minecraft account</h2>
+        <p
+          className="dialog-description"
+          id="link-minecraft-dialog-description"
+        >
+          Enter your Minecraft Java Edition username to look up your profile via
+          Mojang and link it to your account.
+        </p>
+
+        {linkError ? (
+          <p className="form-error" role="alert">
+            {linkError}
+          </p>
+        ) : null}
+
+        <form
+          className="editor-form"
+          onSubmit={(e) => void handleLinkMinecraftSubmit(e)}
+        >
+          <label className="editor-field">
+            <span>Minecraft Java username</span>
+            <input
+              type="text"
+              required
+              autoComplete="off"
+              placeholder="e.g. Spizl"
+              value={linkUsername}
+              onChange={(e) => setLinkUsername(e.target.value)}
+            />
+          </label>
+          <div className="confirm-dialog-actions">
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={linkMinecraftMutation.isPending}
+              onClick={() => {
+                setLinkDialogOpen(false)
+                setLinkError(null)
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              className="primary-button"
+              type="submit"
+              disabled={linkMinecraftMutation.isPending}
+            >
+              {linkMinecraftMutation.isPending ? 'Linking...' : 'Link account'}
+            </button>
+          </div>
+        </form>
+      </AccessDialog>
 
       <ConfirmDialog
         open={pendingDelete !== null}

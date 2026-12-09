@@ -207,3 +207,173 @@ func TestAdminSelfDemotionGuard(t *testing.T) {
 		t.Fatalf("error code = %q, want cannot_demote_self", payload["error"]["code"])
 	}
 }
+
+func TestAccountLinkAndUnlinkMinecraft(t *testing.T) {
+	t.Run("rejects invalid username and unknown mojang profile", func(t *testing.T) {
+		pool, queries, logger := newMockQueries(t)
+		h := NewAccountHandler(queries, nil, stubMojang{err: mojang.ErrNotFound}, logger)
+		userID, _ := auth.NewUUID()
+		sessionUser := &auth.SessionUser{UserID: userID, Role: auth.RoleMember}
+
+		// Invalid username
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/account/minecraft", strings.NewReader(`{"minecraftUsername":"bad name!"}`))
+		req = req.WithContext(auth.WithUser(req.Context(), sessionUser))
+		rec := httptest.NewRecorder()
+		h.LinkMinecraftHandler(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("invalid username status = %d, want 400 (body=%s)", rec.Code, rec.Body.String())
+		}
+
+		// Unknown Mojang username
+		pool.ExpectQuery("GetPlayerRecordByUsername").WithArgs("GhostPlayer").WillReturnError(pgx.ErrNoRows)
+		req = httptest.NewRequest(http.MethodPost, "/api/v1/account/minecraft", strings.NewReader(`{"minecraftUsername":"GhostPlayer"}`))
+		req = req.WithContext(auth.WithUser(req.Context(), sessionUser))
+		rec = httptest.NewRecorder()
+		h.LinkMinecraftHandler(rec, req)
+		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "minecraft_player_not_found") {
+			t.Fatalf("missing mojang player status = %d body = %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("links via mojang and unlinks for any authenticated user", func(t *testing.T) {
+		pool, queries, logger := newMockQueries(t)
+		mcUUID, _ := auth.ParseUUID("10000000-0000-0000-0000-000000000222")
+		h := NewAccountHandler(queries, nil, stubMojang{profile: mojang.Profile{ID: mcUUID, Name: "MossByte"}}, logger)
+
+		userID, _ := auth.NewUUID()
+		playerID, _ := auth.NewUUID()
+		now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+		h.now = func() time.Time { return now }
+
+		userCols := []string{
+			"user_id", "discord_id", "discord_username", "discord_global_name", "discord_avatar",
+			"role", "player_id", "theme_preference", "created_at", "updated_at",
+		}
+		fullUserCols := append(append([]string{}, userCols...), "minecraft_id", "player_username")
+
+		// Link flow (using applicant role to verify every authenticated user can link)
+		pool.ExpectQuery("GetPlayerRecordByUsername").WithArgs("mossbyte").WillReturnError(pgx.ErrNoRows)
+		pool.ExpectQuery("GetUserByIDForUpdate").WithArgs(userID).WillReturnRows(
+			pgxmock.NewRows(userCols).AddRow(
+				userID, "222222222222222222", "moss_dc", nil, nil,
+				auth.RoleApplicant, pgtype.UUID{}, pgtype.Text{}, now, now,
+			),
+		)
+		pool.ExpectQuery("GetPlayerRecordByUsername").WithArgs("MossByte").WillReturnError(pgx.ErrNoRows)
+		pool.ExpectQuery("GetPlayerByMinecraftID").WithArgs(mcUUID).WillReturnError(pgx.ErrNoRows)
+		pool.ExpectQuery("CreatePlayer").
+			WithArgs(pgxmock.AnyArg(), mcUUID, "MossByte", pgtype.Timestamptz{Time: now, Valid: true}, pgtype.Timestamptz{Time: now, Valid: true}).
+			WillReturnRows(pgxmock.NewRows([]string{"player_id", "minecraft_id", "username"}).AddRow(playerID, mcUUID, "MossByte"))
+		pool.ExpectQuery("GetUserByPlayerID").WithArgs(playerID).WillReturnError(pgx.ErrNoRows)
+		pool.ExpectQuery("UpdateUserPlayerID").
+			WithArgs(userID, playerID, pgtype.Timestamptz{Time: now, Valid: true}).
+			WillReturnRows(pgxmock.NewRows([]string{"user_id", "player_id", "updated_at"}).AddRow(userID, playerID, now))
+		pool.ExpectQuery("GetUserByID").WithArgs(userID).WillReturnRows(
+			pgxmock.NewRows(fullUserCols).AddRow(
+				userID, "222222222222222222", "moss_dc", nil, nil,
+				auth.RoleApplicant, playerID, pgtype.Text{}, now, now,
+				mcUUID, pgtype.Text{String: "MossByte", Valid: true},
+			),
+		)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/account/minecraft", strings.NewReader(`{"minecraftUsername":"mossbyte"}`))
+		req = req.WithContext(auth.WithUser(req.Context(), &auth.SessionUser{UserID: userID, Role: auth.RoleApplicant}))
+		rec := httptest.NewRecorder()
+		h.LinkMinecraftHandler(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("link status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
+		}
+		var linkedResp struct {
+			User AccountProfile `json:"user"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &linkedResp); err != nil {
+			t.Fatalf("decode link response: %v", err)
+		}
+		if linkedResp.User.Player == nil || linkedResp.User.Player.Username != "MossByte" {
+			t.Fatalf("expected linked player MossByte, got %+v", linkedResp.User.Player)
+		}
+
+		// Unlink flow
+		pool.ExpectQuery("GetUserByIDForUpdate").WithArgs(userID).WillReturnRows(
+			pgxmock.NewRows(userCols).AddRow(
+				userID, "222222222222222222", "moss_dc", nil, nil,
+				auth.RoleMember, playerID, pgtype.Text{}, now, now,
+			),
+		)
+		pool.ExpectQuery("UpdateUserPlayerID").
+			WithArgs(userID, pgtype.UUID{}, pgtype.Timestamptz{Time: now, Valid: true}).
+			WillReturnRows(pgxmock.NewRows([]string{"user_id", "player_id", "updated_at"}).AddRow(userID, pgtype.UUID{}, now))
+		pool.ExpectQuery("GetUserByID").WithArgs(userID).WillReturnRows(
+			pgxmock.NewRows(fullUserCols).AddRow(
+				userID, "222222222222222222", "moss_dc", nil, nil,
+				auth.RoleMember, pgtype.UUID{}, pgtype.Text{}, now, now,
+				pgtype.UUID{}, pgtype.Text{},
+			),
+		)
+
+		unlinkReq := httptest.NewRequest(http.MethodDelete, "/api/v1/account/minecraft", nil)
+		unlinkReq = unlinkReq.WithContext(auth.WithUser(unlinkReq.Context(), &auth.SessionUser{
+			UserID:            userID,
+			Role:              auth.RoleMember,
+			PlayerID:          playerID,
+			MinecraftID:       mcUUID,
+			MinecraftUsername: "MossByte",
+		}))
+		unlinkRec := httptest.NewRecorder()
+		h.UnlinkMinecraftHandler(unlinkRec, unlinkReq)
+
+		if unlinkRec.Code != http.StatusOK {
+			t.Fatalf("unlink status = %d, want 200 (body=%s)", unlinkRec.Code, unlinkRec.Body.String())
+		}
+		var unlinkedResp struct {
+			User AccountProfile `json:"user"`
+		}
+		if err := json.Unmarshal(unlinkRec.Body.Bytes(), &unlinkedResp); err != nil {
+			t.Fatalf("decode unlink response: %v", err)
+		}
+		if unlinkedResp.User.Player != nil || unlinkedResp.User.CanAuthor {
+			t.Fatalf("expected unlinked user with canAuthor=false, got %+v", unlinkedResp.User)
+		}
+	})
+
+	t.Run("rejects player already linked to another user", func(t *testing.T) {
+		pool, queries, logger := newMockQueries(t)
+		h := NewAccountHandler(queries, nil, stubMojang{}, logger)
+
+		userID, _ := auth.NewUUID()
+		otherUserID, _ := auth.NewUUID()
+		playerID, _ := auth.NewUUID()
+		mcUUID, _ := auth.ParseUUID("10000000-0000-0000-0000-000000000333")
+		now := time.Now().UTC()
+		userCols := []string{
+			"user_id", "discord_id", "discord_username", "discord_global_name", "discord_avatar",
+			"role", "player_id", "theme_preference", "created_at", "updated_at",
+		}
+
+		pool.ExpectQuery("GetPlayerRecordByUsername").WithArgs("Spizl").WillReturnRows(
+			pgxmock.NewRows([]string{"player_id", "minecraft_id", "username"}).AddRow(playerID, mcUUID, "Spizl"),
+		)
+		pool.ExpectQuery("GetUserByIDForUpdate").WithArgs(userID).WillReturnRows(
+			pgxmock.NewRows(userCols).AddRow(
+				userID, "333333333333333333", "member_dc", nil, nil,
+				auth.RoleMember, pgtype.UUID{}, pgtype.Text{}, now, now,
+			),
+		)
+		pool.ExpectQuery("GetPlayerRecordByUsername").WithArgs("Spizl").WillReturnRows(
+			pgxmock.NewRows([]string{"player_id", "minecraft_id", "username"}).AddRow(playerID, mcUUID, "Spizl"),
+		)
+		pool.ExpectQuery("GetUserByPlayerID").WithArgs(playerID).WillReturnRows(
+			pgxmock.NewRows([]string{"user_id", "discord_id", "role", "player_id"}).AddRow(otherUserID, "111111111111111111", auth.RoleAdmin, playerID),
+		)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/account/minecraft", strings.NewReader(`{"minecraftUsername":"Spizl"}`))
+		req = req.WithContext(auth.WithUser(req.Context(), &auth.SessionUser{UserID: userID, Role: auth.RoleMember}))
+		rec := httptest.NewRecorder()
+		h.LinkMinecraftHandler(rec, req)
+
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "player_already_linked") {
+			t.Fatalf("already linked player status = %d body = %s", rec.Code, rec.Body.String())
+		}
+	})
+}

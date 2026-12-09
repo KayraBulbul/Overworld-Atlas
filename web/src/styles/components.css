@@ -2799,9 +2799,11 @@
   }
 
   .account-meta-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-    gap: 1.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1.5rem 2.5rem;
     padding-top: clamp(1.4rem, 3vw, 2.25rem);
     border-top: 1px solid var(--border);
   }
@@ -2810,6 +2812,31 @@
     display: grid;
     align-content: start;
     gap: 0.6rem;
+  }
+
+  .account-meta-block-end {
+    justify-items: end;
+    text-align: right;
+
+    & .theme-choice-group {
+      justify-content: flex-end;
+    }
+
+    @media (width < 44.001rem) {
+      justify-items: start;
+      text-align: left;
+
+      & .theme-choice-group {
+        justify-content: flex-start;
+      }
+    }
+  }
+
+  .account-linked-player-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
   }
 
   .account-linked-player {
@@ -2825,6 +2852,13 @@
       color: var(--text-muted);
       font-size: 0.78rem;
     }
+  }
+
+  .account-unlinked-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
   }
 
   .account-unlinked-note {
@@ -3062,13 +3096,22 @@
     }
   }
 
-  .confirm-dialog {
+  .confirm-dialog,
+  .link-minecraft-dialog {
     width: min(calc(100% - 2rem), 34rem);
 
     & h2 {
       max-width: none;
       font-size: clamp(1.9rem, 4vw, 2.7rem);
     }
+  }
+
+  .link-minecraft-dialog .editor-form {
+    margin-top: 1.25rem;
+  }
+
+  .link-minecraft-dialog .confirm-dialog-actions {
+    margin-top: 0.25rem;
   }
 
   .confirm-dialog-actions {
