@@ -59,6 +59,10 @@ func (h *AccountHandler) LinkMinecraftHandler(w http.ResponseWriter, r *http.Req
 		respond.WithError(w, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
 		return
 	}
+	if user.Role != auth.RoleMember && user.Role != auth.RoleAdmin {
+		respond.WithError(w, http.StatusForbidden, "forbidden", "Only approved server members can link a Minecraft profile.")
+		return
+	}
 
 	var req linkMinecraftRequest
 	if !decodeJSON(w, r, &req) {
@@ -162,6 +166,10 @@ func (h *AccountHandler) UnlinkMinecraftHandler(w http.ResponseWriter, r *http.R
 	user, ok := auth.UserFromContext(r.Context())
 	if !ok {
 		respond.WithError(w, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
+		return
+	}
+	if user.Role != auth.RoleMember && user.Role != auth.RoleAdmin {
+		respond.WithError(w, http.StatusForbidden, "forbidden", "Only approved server members can manage a linked Minecraft profile.")
 		return
 	}
 

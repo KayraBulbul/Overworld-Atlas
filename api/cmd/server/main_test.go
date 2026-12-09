@@ -115,6 +115,9 @@ func TestHealthRouteAndCORS(t *testing.T) {
 			path   string
 		}{
 			{http.MethodPost, "/api/v1/auth/logout"},
+			{http.MethodPost, "/api/v1/applications/start"},
+			{http.MethodPost, "/api/v1/applications"},
+			{http.MethodPost, "/api/v1/account/applications/00000000-0000-0000-0000-000000000001/withdraw"},
 			{http.MethodPatch, "/api/v1/account/preferences"},
 			{http.MethodPost, "/api/v1/account/minecraft"},
 			{http.MethodDelete, "/api/v1/account/minecraft"},
@@ -124,6 +127,8 @@ func TestHealthRouteAndCORS(t *testing.T) {
 			{http.MethodPost, "/api/v1/events"},
 			{http.MethodPost, "/api/v1/admin/members"},
 			{http.MethodPatch, "/api/v1/admin/members/00000000-0000-0000-0000-000000000001"},
+			{http.MethodPost, "/api/v1/admin/applications/00000000-0000-0000-0000-000000000001/approve"},
+			{http.MethodPost, "/api/v1/admin/applications/00000000-0000-0000-0000-000000000001/deny"},
 		}
 		for _, tc := range mutations {
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{}`))

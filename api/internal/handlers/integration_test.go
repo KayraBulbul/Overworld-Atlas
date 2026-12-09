@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -45,7 +46,7 @@ func openIntegrationTx(t *testing.T) (*database.Queries, pgx.Tx, func(sql string
 		_ = tx.Rollback(context.Background())
 	})
 
-	if _, err := tx.Exec(ctx, "TRUNCATE sessions, users, stories, events, players"); err != nil {
+	if _, err := tx.Exec(ctx, "TRUNCATE bot_notifications, applications, sessions, users, stories, events, players"); err != nil {
 		t.Fatalf("truncate tables: %v", err)
 	}
 
@@ -352,9 +353,9 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 		return nil
 	}
 
-	// 0. Unrecognized Discord user creates zero users or sessions in PostgreSQL.
+	// 0. Unrecognized Discord user creates zero users or sessions in PostgreSQL and redirects to Join.
 	unknownRec := attemptOAuth("999999999999999999", "stranger")
-	if unknownRec.Header().Get("Location") != "https://wemissher.com/?authError=no_account" {
+	if unknownRec.Header().Get("Location") != "https://wemissher.com/?join=no_account" {
 		t.Fatalf("unknown user redirect = %q", unknownRec.Header().Get("Location"))
 	}
 	var userCount, sessionCount int
@@ -555,5 +556,227 @@ func TestIntegrationPhase5AuthRolesAndAuthoring(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"user":null}` {
 		t.Fatalf("post-logout /auth/me status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestIntegrationPhase6ApplicationsWorkflow(t *testing.T) {
+	queries, tx, _ := openIntegrationTx(t)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	now := time.Date(2026, 12, 9, 18, 0, 0, 0, time.UTC)
+
+	adminDiscordID := "100000000000000001"
+	applicantDiscordID := "200000000000000002"
+	applicantMCUUID, _ := auth.ParseUUID("20000000-0000-0000-0000-000000000202")
+
+	discord := &stubDiscordOAuth{
+		enabled: true,
+		user:    auth.DiscordUser{ID: adminDiscordID, Username: "spizl_admin"},
+	}
+	sessions := auth.NewSessionManager(queries, logger, 30*24*time.Hour, false)
+	notifier := NewBotNotifier(queries, logger)
+	authH := NewAuthHandler(queries, sessions, discord, "https://wemissher.com", map[string]struct{}{adminDiscordID: {}}, logger)
+	authH.SetTxStarter(tx)
+	authH.SetNotifier(notifier)
+	authH.now = func() time.Time { return now }
+
+	appH := NewApplicationsHandler(queries, tx, sessions, discord, stubMojang{
+		profile: mojang.Profile{ID: applicantMCUUID, Name: "LanternLad"},
+	}, notifier, logger)
+	appH.now = func() time.Time { return now }
+
+	internalH := NewInternalHandler(queries, notifier, logger)
+
+	r := chi.NewRouter()
+	r.Use(auth.RequireOrigin("https://wemissher.com"))
+	r.Get("/auth/discord/login", authH.DiscordLoginHandler)
+	r.Get("/auth/discord/callback", authH.DiscordCallbackHandler)
+	r.With(sessions.OptionalAuth).Get("/auth/me", authH.GetMeHandler)
+	r.With(sessions.OptionalAuth).Post("/applications/start", appH.StartApplicationHandler)
+	r.Group(func(r chi.Router) {
+		r.Use(sessions.OptionalAuth)
+		r.Use(auth.RequireAuth)
+		r.Get("/account/applications", appH.ListMyApplicationsHandler)
+		r.Post("/account/applications/{applicationId}/withdraw", appH.WithdrawApplicationHandler)
+	})
+	r.Group(func(r chi.Router) {
+		r.Use(sessions.OptionalAuth)
+		r.Use(auth.RequireRole(auth.RoleApplicant))
+		r.Post("/applications", appH.SubmitApplicationHandler)
+	})
+	r.Group(func(r chi.Router) {
+		r.Use(sessions.OptionalAuth)
+		r.Use(auth.RequireRole(auth.RoleAdmin))
+		r.Get("/admin/applications", appH.ListAdminApplicationsHandler)
+		r.Post("/admin/applications/{applicationId}/approve", appH.ApproveApplicationHandler)
+		r.Post("/admin/applications/{applicationId}/deny", appH.DenyApplicationHandler)
+	})
+	r.Get("/internal/notifications/pending", internalH.ListPendingNotificationsHandler)
+
+	// 1. Bootstrap admin logs in.
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/auth/discord/login", nil))
+	loc, _ := url.Parse(rec.Header().Get("Location"))
+	cbReq := httptest.NewRequest(http.MethodGet, "/auth/discord/callback?code=ok&state="+url.QueryEscape(loc.Query().Get("state")), nil)
+	cbReq.AddCookie(rec.Result().Cookies()[0])
+	cbRec := httptest.NewRecorder()
+	r.ServeHTTP(cbRec, cbReq)
+	var adminCookie *http.Cookie
+	for _, c := range cbRec.Result().Cookies() {
+		if c.Name == sessions.SessionCookieName() {
+			adminCookie = c
+		}
+	}
+	if adminCookie == nil {
+		t.Fatalf("missing admin session cookie")
+	}
+
+	// 2. Unauthenticated applicant submits via one-step OAuth start -> callback.
+	discord.user = auth.DiscordUser{ID: applicantDiscordID, Username: "lantern_dc"}
+	startReq := httptest.NewRequest(http.MethodPost, "/applications/start", strings.NewReader(
+		`{"minecraftUsername":"lanternlad","introduction":"Friend of Spizl hoping to build docks.","rulesAccepted":true}`,
+	))
+	startReq.Header.Set("Origin", "https://wemissher.com")
+	startRec := httptest.NewRecorder()
+	r.ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusOK {
+		t.Fatalf("start status=%d body=%s", startRec.Code, startRec.Body.String())
+	}
+	var startBody struct {
+		AuthorizeURL string `json:"authorizeUrl"`
+	}
+	_ = json.Unmarshal(startRec.Body.Bytes(), &startBody)
+	startURL, _ := url.Parse(startBody.AuthorizeURL)
+	applyCbReq := httptest.NewRequest(http.MethodGet, "/auth/discord/callback?code=ok&state="+url.QueryEscape(startURL.Query().Get("state")), nil)
+	applyCbReq.AddCookie(startRec.Result().Cookies()[0])
+	applyCbRec := httptest.NewRecorder()
+	r.ServeHTTP(applyCbRec, applyCbReq)
+	if applyCbRec.Code != http.StatusFound || applyCbRec.Header().Get("Location") != "https://wemissher.com/account?applicationNotice=submitted" {
+		t.Fatalf("apply callback = %d %q", applyCbRec.Code, applyCbRec.Header().Get("Location"))
+	}
+	var applicantCookie *http.Cookie
+	for _, c := range applyCbRec.Result().Cookies() {
+		if c.Name == sessions.SessionCookieName() {
+			applicantCookie = c
+		}
+	}
+	if applicantCookie == nil {
+		t.Fatalf("missing applicant session cookie")
+	}
+
+	// 3. Applicant lists own applications and withdraws pending application -> cancels undelivered bot alert.
+	myReq := httptest.NewRequest(http.MethodGet, "/account/applications", nil)
+	myReq.AddCookie(applicantCookie)
+	myRec := httptest.NewRecorder()
+	r.ServeHTTP(myRec, myReq)
+	if myRec.Code != http.StatusOK {
+		t.Fatalf("my applications status=%d body=%s", myRec.Code, myRec.Body.String())
+	}
+	var myApps struct {
+		Latest *AccountApplication `json:"latest"`
+	}
+	_ = json.Unmarshal(myRec.Body.Bytes(), &myApps)
+	if myApps.Latest == nil || myApps.Latest.MinecraftUsername != "LanternLad" || myApps.Latest.Status != ApplicationStatusPending {
+		t.Fatalf("unexpected latest app: %+v", myApps.Latest)
+	}
+
+	withdrawReq := httptest.NewRequest(http.MethodPost, "/account/applications/"+myApps.Latest.ApplicationID+"/withdraw", nil)
+	withdrawReq.Header.Set("Origin", "https://wemissher.com")
+	withdrawReq.AddCookie(applicantCookie)
+	withdrawRec := httptest.NewRecorder()
+	r.ServeHTTP(withdrawRec, withdrawReq)
+	if withdrawRec.Code != http.StatusOK {
+		t.Fatalf("withdraw status=%d body=%s", withdrawRec.Code, withdrawRec.Body.String())
+	}
+
+	// Verify pending bot notification was cancelled on withdrawal.
+	notifRec := httptest.NewRecorder()
+	r.ServeHTTP(notifRec, httptest.NewRequest(http.MethodGet, "/internal/notifications/pending", nil))
+	if strings.Contains(notifRec.Body.String(), "application_submitted") {
+		t.Fatalf("expected withdrawn application notification to be cancelled, got %s", notifRec.Body.String())
+	}
+
+	// 4. Signed-in applicant re-submits directly, admin denies with reason, applicant re-submits again, admin approves.
+	resubmitReq := httptest.NewRequest(http.MethodPost, "/applications", strings.NewReader(
+		`{"minecraftUsername":"LanternLad","introduction":"Updated intro with more build plans.","rulesAccepted":true}`,
+	))
+	resubmitReq.Header.Set("Origin", "https://wemissher.com")
+	resubmitReq.AddCookie(applicantCookie)
+	resubmitRec := httptest.NewRecorder()
+	r.ServeHTTP(resubmitRec, resubmitReq)
+	if resubmitRec.Code != http.StatusCreated {
+		t.Fatalf("resubmit status=%d body=%s", resubmitRec.Code, resubmitRec.Body.String())
+	}
+	var app2 struct {
+		Application AccountApplication `json:"application"`
+	}
+	_ = json.Unmarshal(resubmitRec.Body.Bytes(), &app2)
+
+	// Deny with reason.
+	denyReq := httptest.NewRequest(http.MethodPost, "/admin/applications/"+app2.Application.ApplicationID+"/deny", strings.NewReader(
+		`{"decisionReason":"Add who referred you.","adminNote":"Check with Spizl"}`,
+	))
+	denyReq.Header.Set("Origin", "https://wemissher.com")
+	denyReq.AddCookie(adminCookie)
+	denyRec := httptest.NewRecorder()
+	r.ServeHTTP(denyRec, denyReq)
+	if denyRec.Code != http.StatusOK {
+		t.Fatalf("deny status=%d body=%s", denyRec.Code, denyRec.Body.String())
+	}
+
+	// Applicant sees decisionReason on /account/applications, NOT adminNote.
+	myRec = httptest.NewRecorder()
+	myReq = httptest.NewRequest(http.MethodGet, "/account/applications", nil)
+	myReq.AddCookie(applicantCookie)
+	r.ServeHTTP(myRec, myReq)
+	if !strings.Contains(myRec.Body.String(), "Add who referred you.") || strings.Contains(myRec.Body.String(), "Check with Spizl") {
+		t.Fatalf("applicant response leaked adminNote or missed decisionReason: %s", myRec.Body.String())
+	}
+
+	// Re-apply a third time -> admin approves -> user promoted to member + player linked!
+	resubmitReq2 := httptest.NewRequest(http.MethodPost, "/applications", strings.NewReader(
+		`{"minecraftUsername":"LanternLad","introduction":"Spizl referred me from uni!","rulesAccepted":true}`,
+	))
+	resubmitReq2.Header.Set("Origin", "https://wemissher.com")
+	resubmitReq2.AddCookie(applicantCookie)
+	resubmitRec2 := httptest.NewRecorder()
+	r.ServeHTTP(resubmitRec2, resubmitReq2)
+	if resubmitRec2.Code != http.StatusCreated {
+		t.Fatalf("resubmit 2 status=%d body=%s", resubmitRec2.Code, resubmitRec2.Body.String())
+	}
+	var app3 struct {
+		Application AccountApplication `json:"application"`
+	}
+	_ = json.Unmarshal(resubmitRec2.Body.Bytes(), &app3)
+
+	approveReq := httptest.NewRequest(http.MethodPost, "/admin/applications/"+app3.Application.ApplicationID+"/approve", strings.NewReader(`{}`))
+	approveReq.Header.Set("Origin", "https://wemissher.com")
+	approveReq.AddCookie(adminCookie)
+	approveRec := httptest.NewRecorder()
+	r.ServeHTTP(approveRec, approveReq)
+	if approveRec.Code != http.StatusOK {
+		t.Fatalf("approve status=%d body=%s", approveRec.Code, approveRec.Body.String())
+	}
+
+	// Verify applicant's /auth/me now shows role=member, player=LanternLad, canAuthor=true!
+	meReq := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+	meReq.AddCookie(applicantCookie)
+	meRec := httptest.NewRecorder()
+	r.ServeHTTP(meRec, meReq)
+	if !strings.Contains(meRec.Body.String(), `"role":"member"`) || !strings.Contains(meRec.Body.String(), `"username":"LanternLad"`) || !strings.Contains(meRec.Body.String(), `"canAuthor":true`) {
+		t.Fatalf("post-approve /auth/me body=%s", meRec.Body.String())
+	}
+
+	// Verify admin queue has 0 pending applications and 3 historical applications.
+	queueReq := httptest.NewRequest(http.MethodGet, "/admin/applications?status=all", nil)
+	queueReq.AddCookie(adminCookie)
+	queueRec := httptest.NewRecorder()
+	r.ServeHTTP(queueRec, queueReq)
+	var queueBody struct {
+		Applications []AdminApplication `json:"applications"`
+		PendingCount int64              `json:"pendingCount"`
+	}
+	_ = json.Unmarshal(queueRec.Body.Bytes(), &queueBody)
+	if queueBody.PendingCount != 0 || len(queueBody.Applications) != 3 {
+		t.Fatalf("unexpected queue body: pending=%d len=%d", queueBody.PendingCount, len(queueBody.Applications))
 	}
 }

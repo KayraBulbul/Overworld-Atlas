@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -86,24 +87,73 @@ type SessionStore interface {
 
 // SessionManager handles cookie naming, token generation/hashing, and auth middleware.
 type SessionManager struct {
-	store  SessionStore
-	logger *slog.Logger
-	ttl    time.Duration
-	secure bool
-	now    func() time.Time
+	store           SessionStore
+	logger          *slog.Logger
+	ttl             time.Duration
+	secure          bool
+	oauthSigningKey []byte
+	now             func() time.Time
 }
 
 func NewSessionManager(store SessionStore, logger *slog.Logger, ttl time.Duration, secure bool) *SessionManager {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	fallbackKey := make([]byte, 32)
+	_, _ = rand.Read(fallbackKey)
 	return &SessionManager{
-		store:  store,
-		logger: logger,
-		ttl:    ttl,
-		secure: secure,
-		now:    func() time.Time { return time.Now().UTC() },
+		store:           store,
+		logger:          logger,
+		ttl:             ttl,
+		secure:          secure,
+		oauthSigningKey: fallbackKey,
+		now:             func() time.Time { return time.Now().UTC() },
 	}
+}
+
+// SetOAuthSigningSecret derives a stable HMAC-SHA256 signing key for OAuth state cookies
+// from a server-only secret (such as DISCORD_CLIENT_SECRET).
+func (m *SessionManager) SetOAuthSigningSecret(secret string) {
+	trimmed := strings.TrimSpace(secret)
+	if trimmed == "" {
+		return
+	}
+	sum := sha256.Sum256([]byte("oa-oauth-cookie-v1:" + trimmed))
+	key := make([]byte, len(sum))
+	copy(key, sum[:])
+	m.oauthSigningKey = key
+}
+
+// SignOAuthPayload encodes raw payload bytes and appends an HMAC-SHA256 signature.
+func (m *SessionManager) SignOAuthPayload(payload []byte) string {
+	encoded := base64.RawURLEncoding.EncodeToString(payload)
+	mac := hmac.New(sha256.New, m.oauthSigningKey)
+	_, _ = mac.Write([]byte(encoded))
+	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return encoded + "." + sig
+}
+
+// VerifyOAuthPayload verifies the HMAC-SHA256 signature and decodes the payload bytes.
+func (m *SessionManager) VerifyOAuthPayload(cookieValue string) ([]byte, bool) {
+	encoded, sigB64, ok := strings.Cut(strings.TrimSpace(cookieValue), ".")
+	if !ok || encoded == "" || sigB64 == "" {
+		return nil, false
+	}
+	providedSig, err := base64.RawURLEncoding.DecodeString(sigB64)
+	if err != nil {
+		return nil, false
+	}
+	mac := hmac.New(sha256.New, m.oauthSigningKey)
+	_, _ = mac.Write([]byte(encoded))
+	expectedSig := mac.Sum(nil)
+	if !hmac.Equal(providedSig, expectedSig) {
+		return nil, false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, false
+	}
+	return payload, true
 }
 
 func (m *SessionManager) SessionCookieName() string {

@@ -182,3 +182,34 @@ SELECT
 FROM users
 WHERE user_id = $1
 FOR UPDATE;
+
+-- name: UpsertUserForApply :one
+INSERT INTO users (
+  user_id,
+  discord_id,
+  discord_username,
+  discord_global_name,
+  discord_avatar,
+  role,
+  created_at,
+  updated_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+ON CONFLICT (discord_id) DO UPDATE
+SET
+  discord_username = EXCLUDED.discord_username,
+  discord_global_name = EXCLUDED.discord_global_name,
+  discord_avatar = EXCLUDED.discord_avatar,
+  role = CASE WHEN sqlc.arg(promote_admin)::boolean THEN 'admin' ELSE users.role END,
+  updated_at = EXCLUDED.updated_at
+RETURNING
+  user_id,
+  discord_id,
+  discord_username,
+  discord_global_name,
+  discord_avatar,
+  role,
+  player_id,
+  theme_preference,
+  created_at,
+  updated_at;

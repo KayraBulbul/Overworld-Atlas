@@ -77,7 +77,7 @@ export function HomePage({
             <button
               className="button-secondary"
               type="button"
-              onClick={openJoinPreview}
+              onClick={() => openJoinPreview()}
             >
               Request Access
             </button>

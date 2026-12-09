@@ -39,7 +39,9 @@ export function useLogout() {
       queryClient.setQueryData<AuthMeResponse>(authMeQueryKey, { user: null })
       queryClient.removeQueries({ queryKey: accountStoriesQueryKey })
       queryClient.removeQueries({ queryKey: accountEventsQueryKey })
+      queryClient.removeQueries({ queryKey: ['account', 'applications'] })
       queryClient.removeQueries({ queryKey: adminMembersQueryKey })
+      queryClient.removeQueries({ queryKey: ['admin', 'applications'] })
       queryClient.removeQueries({ queryKey: ['stories', 'detail'] })
       queryClient.removeQueries({ queryKey: ['events', 'detail'] })
       void queryClient.invalidateQueries({ queryKey: ['stories', 'list'] })
@@ -123,6 +125,9 @@ export function useCreateAdminMember() {
       createAdminMember(payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: adminMembersQueryKey })
+      void queryClient.invalidateQueries({
+        queryKey: ['admin', 'applications'],
+      })
       void queryClient.invalidateQueries({ queryKey: authMeQueryKey })
       void queryClient.invalidateQueries({ queryKey: ['players'] })
     },
@@ -142,6 +147,9 @@ export function useUpdateAdminMember() {
     }) => updateAdminMember(userId, payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: adminMembersQueryKey })
+      void queryClient.invalidateQueries({
+        queryKey: ['admin', 'applications'],
+      })
       void queryClient.invalidateQueries({ queryKey: authMeQueryKey })
       void queryClient.invalidateQueries({ queryKey: ['players'] })
     },

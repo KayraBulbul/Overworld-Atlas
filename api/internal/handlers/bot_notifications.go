@@ -15,10 +15,24 @@ import (
 )
 
 const (
-	NotificationKindStoryPublished = "story_published"
-	NotificationKindEventPublished = "event_published"
-	NotificationKindEventReminder  = "event_reminder"
+	NotificationKindStoryPublished       = "story_published"
+	NotificationKindEventPublished       = "event_published"
+	NotificationKindEventReminder        = "event_reminder"
+	NotificationKindApplicationSubmitted = "application_submitted"
+	NotificationKindApplicationApproved  = "application_approved"
+	NotificationKindApplicationDenied    = "application_denied"
 )
+
+type applicationSubmittedPayload struct {
+	DiscordID         string `json:"discordId"`
+	MinecraftUsername string `json:"minecraftUsername"`
+	Note              string `json:"note"`
+}
+
+type applicationDecisionPayload struct {
+	DiscordID         string `json:"discordId"`
+	MinecraftUsername string `json:"minecraftUsername"`
+}
 
 type notificationActor struct {
 	Username    string      `json:"username"`
@@ -240,6 +254,69 @@ func (n *BotNotifier) CancelPendingEventNotificationsTx(ctx context.Context, q *
 		return err
 	}
 	return target.DeletePendingBotNotificationsByDedupePrefix(ctx, "event_published:"+auth.FormatUUID(eventID))
+}
+
+func (n *BotNotifier) NotifyApplicationSubmittedTx(
+	ctx context.Context,
+	q *database.Queries,
+	applicationID pgtype.UUID,
+	discordID, minecraftUsername, note string,
+	now time.Time,
+) error {
+	if n == nil || !applicationID.Valid {
+		return nil
+	}
+	payload := applicationSubmittedPayload{
+		DiscordID:         discordID,
+		MinecraftUsername: minecraftUsername,
+		Note:              note,
+	}
+	dedupeKey := "application_submitted:" + auth.FormatUUID(applicationID)
+	return n.EnqueueWithQueries(ctx, q, NotificationKindApplicationSubmitted, dedupeKey, payload, now)
+}
+
+func (n *BotNotifier) CancelPendingApplicationSubmittedTx(ctx context.Context, q *database.Queries, applicationID pgtype.UUID) error {
+	target := n.resolveQueries(q)
+	if n == nil || target == nil || !applicationID.Valid {
+		return nil
+	}
+	return target.DeletePendingBotNotificationsByDedupePrefix(ctx, "application_submitted:"+auth.FormatUUID(applicationID))
+}
+
+func (n *BotNotifier) NotifyApplicationApprovedTx(
+	ctx context.Context,
+	q *database.Queries,
+	applicationID pgtype.UUID,
+	discordID, minecraftUsername string,
+	now time.Time,
+) error {
+	if n == nil || !applicationID.Valid {
+		return nil
+	}
+	payload := applicationDecisionPayload{
+		DiscordID:         discordID,
+		MinecraftUsername: minecraftUsername,
+	}
+	dedupeKey := "application_approved:" + auth.FormatUUID(applicationID)
+	return n.EnqueueWithQueries(ctx, q, NotificationKindApplicationApproved, dedupeKey, payload, now)
+}
+
+func (n *BotNotifier) NotifyApplicationDeniedTx(
+	ctx context.Context,
+	q *database.Queries,
+	applicationID pgtype.UUID,
+	discordID, minecraftUsername string,
+	now time.Time,
+) error {
+	if n == nil || !applicationID.Valid {
+		return nil
+	}
+	payload := applicationDecisionPayload{
+		DiscordID:         discordID,
+		MinecraftUsername: minecraftUsername,
+	}
+	dedupeKey := "application_denied:" + auth.FormatUUID(applicationID)
+	return n.EnqueueWithQueries(ctx, q, NotificationKindApplicationDenied, dedupeKey, payload, now)
 }
 
 func (n *BotNotifier) EnqueueDueEventReminders(ctx context.Context, now time.Time, window time.Duration) error {

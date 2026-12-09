@@ -1,6 +1,7 @@
 import { createBrowserRouter } from 'react-router-dom'
 import { AppLayout } from '../layouts/AppLayout'
 import { AccountPage } from '../pages/AccountPage'
+import { AdminPage } from '../pages/AdminPage'
 import { EventDetailPage } from '../pages/EventDetailPage'
 import { EventEditorPage } from '../pages/EventEditorPage'
 import { EventsPage } from '../pages/EventsPage'
@@ -21,6 +22,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <HomePage /> },
       { path: 'account', element: <AccountPage /> },
+      { path: 'admin', element: <AdminPage /> },
       { path: 'map', element: <MapPage /> },
       { path: 'players', element: <PlayersPage /> },
       { path: 'stories', element: <StoriesPage /> },

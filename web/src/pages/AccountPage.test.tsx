@@ -56,7 +56,7 @@ describe('AccountPage', () => {
     ).toHaveAttribute('href', '/api/v1/auth/discord/login?next=%2Faccount')
   })
 
-  it('renders identity, drafts, theme controls, and admin member linking panel for admins', async () => {
+  it('renders identity, drafts, theme controls, and admin queue shortcut for admins', async () => {
     const user = userEvent.setup()
     const persistTheme = vi.fn()
 
@@ -93,22 +93,12 @@ describe('AccountPage', () => {
           }),
         )
       }
-      if (url.endsWith('/admin/members')) {
+      if (url.includes('/admin/applications')) {
         return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              members: [adminUser],
-              players: [
-                {
-                  playerId: adminUser.player!.playerId,
-                  minecraftId: adminUser.player!.minecraftId,
-                  username: 'Spizl',
-                  linkedUserId: adminUser.userId,
-                },
-              ],
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          ),
+          new Response(JSON.stringify({ applications: [], pendingCount: 3 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
         )
       }
       return Promise.resolve(new Response(null, { status: 204 }))
@@ -149,9 +139,12 @@ describe('AccountPage', () => {
       ).toBeInTheDocument()
     })
     expect(screen.getByText('Draft')).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: 'Members & Minecraft links' }),
-    ).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('link', { name: 'Open Admin Queue (3)' }),
+      ).toHaveAttribute('href', '/admin')
+    })
 
     await user.click(screen.getByRole('button', { name: 'Dark charcoal' }))
     expect(persistTheme).toHaveBeenCalledWith('dark')
@@ -234,10 +227,6 @@ describe('AccountPage', () => {
       </MemoryRouter>,
     )
 
-    expect(
-      screen.queryByText(/An admin needs to link your Minecraft account/i),
-    ).not.toBeInTheDocument()
-
     await user.click(
       screen.getByRole('button', { name: 'Link Minecraft account' }),
     )
@@ -259,7 +248,7 @@ describe('AccountPage', () => {
     })
   })
 
-  it('allows a linked user to unlink their Minecraft account', async () => {
+  it('allows a linked member to unlink their Minecraft account', async () => {
     const user = userEvent.setup()
     const linkedMember: AuthUser = {
       ...adminUser,
@@ -333,6 +322,128 @@ describe('AccountPage', () => {
         expect.objectContaining({
           method: 'DELETE',
         }),
+      )
+    })
+  })
+
+  it('shows focused application status and hides self-linking and authoring cards for applicants', async () => {
+    const user = userEvent.setup()
+    const applicantUser: AuthUser = {
+      userId: '00000000-0000-0000-0000-000000000003',
+      discordId: '333333333333333333',
+      discordUsername: 'lantern_dc',
+      discordGlobalName: 'Lantern',
+      discordAvatarUrl: null,
+      role: 'applicant',
+      themePreference: null,
+      player: null,
+      canAuthor: false,
+    }
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((input, init) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        if (url.endsWith('/account/applications')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                latest: {
+                  applicationId: 'app-123',
+                  minecraftUsername: 'LanternLad',
+                  minecraftUuid: '10000000-0000-0000-0000-000000000303',
+                  introduction: 'Friend of Spizl building a harbour.',
+                  rulesAcceptedAt: '2026-12-09T12:00:00Z',
+                  status: 'pending',
+                  decisionReason: null,
+                  reviewedAt: null,
+                  createdAt: '2026-12-09T12:00:00Z',
+                  updatedAt: '2026-12-09T12:00:00Z',
+                },
+                applications: [],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+          )
+        }
+        if (
+          url.endsWith('/account/applications/app-123/withdraw') &&
+          init?.method === 'POST'
+        ) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                application: {
+                  applicationId: 'app-123',
+                  minecraftUsername: 'LanternLad',
+                  minecraftUuid: '10000000-0000-0000-0000-000000000303',
+                  introduction: 'Friend of Spizl building a harbour.',
+                  rulesAcceptedAt: '2026-12-09T12:00:00Z',
+                  status: 'withdrawn',
+                  decisionReason: null,
+                  reviewedAt: null,
+                  createdAt: '2026-12-09T12:00:00Z',
+                  updatedAt: '2026-12-09T12:10:00Z',
+                },
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+          )
+        }
+        return Promise.resolve(new Response(null, { status: 204 }))
+      })
+
+    renderWithQueryClient(
+      <MemoryRouter initialEntries={['/account?applicationNotice=submitted']}>
+        <AuthContext
+          value={{
+            user: applicantUser,
+            isLoading: false,
+            isError: false,
+            persistThemePreference: () => {},
+          }}
+        >
+          <ThemeProvider>
+            <AccessPreviewProvider>
+              <AccountPage />
+            </AccessPreviewProvider>
+          </ThemeProvider>
+        </AuthContext>
+      </MemoryRouter>,
+    )
+
+    expect(
+      screen.getByText(/Your whitelist application has been submitted/i),
+    ).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(screen.getByText('LanternLad')).toBeInTheDocument()
+    })
+    expect(screen.getByText('Pending review')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Link Minecraft account' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'My stories' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Withdraw application' }),
+    )
+    const confirmDialog = screen.getByRole('dialog', {
+      name: 'Withdraw application?',
+    })
+    expect(confirmDialog).toBeInTheDocument()
+
+    const confirmButtons = screen.getAllByRole('button', {
+      name: 'Withdraw application',
+    })
+    await user.click(confirmButtons[confirmButtons.length - 1])
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/v1/account/applications/app-123/withdraw',
+        expect.objectContaining({ method: 'POST' }),
       )
     })
   })

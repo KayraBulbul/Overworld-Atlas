@@ -61,6 +61,7 @@ type routerDeps struct {
 	adminDiscordIDs  map[string]struct{}
 	sessionTTL       time.Duration
 	cookieSecure     bool
+	oauthSecret      string
 	internalAPIToken string
 }
 
@@ -73,6 +74,8 @@ func newRouter(deps routerDeps) http.Handler {
 	}
 
 	sessionManager := auth.NewSessionManager(deps.dbQueries, deps.logger, sessionTTL, deps.cookieSecure)
+	sessionManager.SetOAuthSigningSecret(deps.oauthSecret)
+	botNotifier := handlers.NewBotNotifier(deps.dbQueries, deps.logger)
 	authHandler := handlers.NewAuthHandler(
 		deps.dbQueries,
 		sessionManager,
@@ -81,9 +84,19 @@ func newRouter(deps routerDeps) http.Handler {
 		deps.adminDiscordIDs,
 		deps.logger,
 	)
+	authHandler.SetTxStarter(deps.txStarter)
+	authHandler.SetNotifier(botNotifier)
 	accountHandler := handlers.NewAccountHandler(deps.dbQueries, deps.txStarter, deps.mojangClient, deps.logger)
 	adminHandler := handlers.NewAdminHandler(deps.dbQueries, deps.txStarter, deps.mojangClient, deps.logger)
-	botNotifier := handlers.NewBotNotifier(deps.dbQueries, deps.logger)
+	applicationsHandler := handlers.NewApplicationsHandler(
+		deps.dbQueries,
+		deps.txStarter,
+		sessionManager,
+		deps.discordClient,
+		deps.mojangClient,
+		botNotifier,
+		deps.logger,
+	)
 	internalHandler := handlers.NewInternalHandler(deps.dbQueries, botNotifier, deps.logger)
 	storyHandler := handlers.NewStoryHandler(deps.dbQueries, deps.logger)
 	storyHandler.SetTxStarter(deps.txStarter)
@@ -110,13 +123,14 @@ func newRouter(deps routerDeps) http.Handler {
 		r.Get("/stories", storyHandler.GetStoriesPageHandler)
 		r.Get("/events", eventsHandler.GetEventsPageHandler)
 
-		// Auth endpoints
+		// Auth & application start endpoints
 		r.Group(func(r chi.Router) {
 			r.Use(auth.NoStore)
 			r.Get("/auth/discord/login", authHandler.DiscordLoginHandler)
 			r.Get("/auth/discord/callback", authHandler.DiscordCallbackHandler)
 			r.Post("/auth/logout", authHandler.LogoutHandler)
 			r.With(sessionManager.OptionalAuth).Get("/auth/me", authHandler.GetMeHandler)
+			r.With(sessionManager.OptionalAuth).Post("/applications/start", applicationsHandler.StartApplicationHandler)
 		})
 
 		// Detail endpoints that optionally expose drafts and editability to their owner/admin
@@ -126,24 +140,36 @@ func newRouter(deps routerDeps) http.Handler {
 			r.Get("/events/{slug}", eventsHandler.GetEventBySlugHandler)
 		})
 
-		// Authenticated account routes
+		// Authenticated account routes (any signed-in role)
 		r.Group(func(r chi.Router) {
 			r.Use(auth.NoStore)
 			r.Use(sessionManager.OptionalAuth)
 			r.Use(auth.RequireAuth)
 
 			r.Patch("/account/preferences", accountHandler.UpdatePreferencesHandler)
-			r.Post("/account/minecraft", accountHandler.LinkMinecraftHandler)
-			r.Delete("/account/minecraft", accountHandler.UnlinkMinecraftHandler)
 			r.Get("/account/stories", accountHandler.ListMyStoriesHandler)
 			r.Get("/account/events", accountHandler.ListMyEventsHandler)
+			r.Get("/account/applications", applicationsHandler.ListMyApplicationsHandler)
+			r.Post("/account/applications/{applicationId}/withdraw", applicationsHandler.WithdrawApplicationHandler)
 		})
 
-		// Member/Admin content mutation routes
+		// Applicant-only direct application submit (re-apply while already signed in)
+		r.Group(func(r chi.Router) {
+			r.Use(auth.NoStore)
+			r.Use(sessionManager.OptionalAuth)
+			r.Use(auth.RequireRole(auth.RoleApplicant))
+
+			r.Post("/applications", applicationsHandler.SubmitApplicationHandler)
+		})
+
+		// Member/Admin content mutation & self-service Minecraft linking routes
 		r.Group(func(r chi.Router) {
 			r.Use(auth.NoStore)
 			r.Use(sessionManager.OptionalAuth)
 			r.Use(auth.RequireRole(auth.RoleMember, auth.RoleAdmin))
+
+			r.Post("/account/minecraft", accountHandler.LinkMinecraftHandler)
+			r.Delete("/account/minecraft", accountHandler.UnlinkMinecraftHandler)
 
 			r.Post("/stories", storyHandler.CreateStoryHandler)
 			r.Patch("/stories/{slug}", storyHandler.UpdateStoryHandler)
@@ -154,7 +180,7 @@ func newRouter(deps routerDeps) http.Handler {
 			r.Delete("/events/{slug}", eventsHandler.DeleteEventHandler)
 		})
 
-		// Admin member & player-link routes
+		// Admin member, player-link, and application queue routes
 		r.Group(func(r chi.Router) {
 			r.Use(auth.NoStore)
 			r.Use(sessionManager.OptionalAuth)
@@ -163,6 +189,9 @@ func newRouter(deps routerDeps) http.Handler {
 			r.Get("/admin/members", adminHandler.ListMembersHandler)
 			r.Post("/admin/members", adminHandler.CreateMemberHandler)
 			r.Patch("/admin/members/{userId}", adminHandler.UpdateMemberHandler)
+			r.Get("/admin/applications", applicationsHandler.ListAdminApplicationsHandler)
+			r.Post("/admin/applications/{applicationId}/approve", applicationsHandler.ApproveApplicationHandler)
+			r.Post("/admin/applications/{applicationId}/deny", applicationsHandler.DenyApplicationHandler)
 		})
 	})
 
@@ -282,6 +311,7 @@ func main() {
 		adminDiscordIDs:  cfg.AdminDiscordIDs,
 		sessionTTL:       cfg.SessionTTL,
 		cookieSecure:     cfg.CookieSecure,
+		oauthSecret:      cfg.DiscordClientSecret,
 		internalAPIToken: cfg.InternalAPIToken,
 	})
 

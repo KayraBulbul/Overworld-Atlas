@@ -518,3 +518,73 @@ func (q *Queries) UpdateUserThemePreference(ctx context.Context, arg UpdateUserT
 	err := row.Scan(&i.UserID, &i.ThemePreference, &i.UpdatedAt)
 	return i, err
 }
+
+const upsertUserForApply = `-- name: UpsertUserForApply :one
+INSERT INTO users (
+  user_id,
+  discord_id,
+  discord_username,
+  discord_global_name,
+  discord_avatar,
+  role,
+  created_at,
+  updated_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+ON CONFLICT (discord_id) DO UPDATE
+SET
+  discord_username = EXCLUDED.discord_username,
+  discord_global_name = EXCLUDED.discord_global_name,
+  discord_avatar = EXCLUDED.discord_avatar,
+  role = CASE WHEN $8::boolean THEN 'admin' ELSE users.role END,
+  updated_at = EXCLUDED.updated_at
+RETURNING
+  user_id,
+  discord_id,
+  discord_username,
+  discord_global_name,
+  discord_avatar,
+  role,
+  player_id,
+  theme_preference,
+  created_at,
+  updated_at
+`
+
+type UpsertUserForApplyParams struct {
+	UserID            pgtype.UUID        `json:"user_id"`
+	DiscordID         string             `json:"discord_id"`
+	DiscordUsername   string             `json:"discord_username"`
+	DiscordGlobalName pgtype.Text        `json:"discord_global_name"`
+	DiscordAvatar     pgtype.Text        `json:"discord_avatar"`
+	Role              string             `json:"role"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	PromoteAdmin      bool               `json:"promote_admin"`
+}
+
+func (q *Queries) UpsertUserForApply(ctx context.Context, arg UpsertUserForApplyParams) (User, error) {
+	row := q.db.QueryRow(ctx, upsertUserForApply,
+		arg.UserID,
+		arg.DiscordID,
+		arg.DiscordUsername,
+		arg.DiscordGlobalName,
+		arg.DiscordAvatar,
+		arg.Role,
+		arg.CreatedAt,
+		arg.PromoteAdmin,
+	)
+	var i User
+	err := row.Scan(
+		&i.UserID,
+		&i.DiscordID,
+		&i.DiscordUsername,
+		&i.DiscordGlobalName,
+		&i.DiscordAvatar,
+		&i.Role,
+		&i.PlayerID,
+		&i.ThemePreference,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}

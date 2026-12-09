@@ -6,18 +6,31 @@ import { useAccessPreview } from '../features/access/accessContext'
 
 export function AppLayout() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const { openLoginPreview } = useAccessPreview()
+  const { openJoinPreview, openLoginPreview } = useAccessPreview()
   const authError = searchParams.get('authError')
+  const joinNotice = searchParams.get('join')
 
   useEffect(() => {
-    if (!authError) {
+    if (!authError && !joinNotice) {
       return
     }
-    openLoginPreview({ authError })
     const next = new URLSearchParams(searchParams)
-    next.delete('authError')
+    if (joinNotice) {
+      openJoinPreview({ notice: joinNotice })
+      next.delete('join')
+    } else if (authError) {
+      openLoginPreview({ authError })
+      next.delete('authError')
+    }
     setSearchParams(next, { replace: true })
-  }, [authError, openLoginPreview, searchParams, setSearchParams])
+  }, [
+    authError,
+    joinNotice,
+    openJoinPreview,
+    openLoginPreview,
+    searchParams,
+    setSearchParams,
+  ])
 
   return (
     <>

@@ -97,7 +97,7 @@ func TestDiscordOAuthCallbackRejectsUnrecognizedUser(t *testing.T) {
 		t.Fatalf("unexpected oauth cookies: %+v", cookies)
 	}
 
-	// Step 2: Callback finds no user and rejects with authError=no_account without creating any row.
+	// Step 2: Callback finds no user and redirects to Join flow without creating any row.
 	pool.ExpectQuery("GetUserByDiscordID").WithArgs("555555555555555555").WillReturnError(pgx.ErrNoRows)
 
 	cbReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/discord/callback?code=code123&state="+url.QueryEscape(state), nil)
@@ -108,8 +108,8 @@ func TestDiscordOAuthCallbackRejectsUnrecognizedUser(t *testing.T) {
 	if cbRec.Code != http.StatusFound {
 		t.Fatalf("callback status = %d, want 302", cbRec.Code)
 	}
-	if got := cbRec.Header().Get("Location"); got != "https://wemissher.com/?authError=no_account" {
-		t.Fatalf("redirect = %q, want authError=no_account", got)
+	if got := cbRec.Header().Get("Location"); got != "https://wemissher.com/?join=no_account" {
+		t.Fatalf("redirect = %q, want join=no_account", got)
 	}
 	// Ensure no session cookie was issued (only cleared oauth cookie).
 	for _, c := range cbRec.Result().Cookies() {
@@ -235,7 +235,30 @@ func TestAccountLinkAndUnlinkMinecraft(t *testing.T) {
 		}
 	})
 
-	t.Run("links via mojang and unlinks for any authenticated user", func(t *testing.T) {
+	t.Run("forbids applicant role from self-linking or unlinking", func(t *testing.T) {
+		_, queries, logger := newMockQueries(t)
+		h := NewAccountHandler(queries, nil, stubMojang{}, logger)
+		userID, _ := auth.NewUUID()
+		applicantUser := &auth.SessionUser{UserID: userID, Role: auth.RoleApplicant}
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/account/minecraft", strings.NewReader(`{"minecraftUsername":"MossByte"}`))
+		req = req.WithContext(auth.WithUser(req.Context(), applicantUser))
+		rec := httptest.NewRecorder()
+		h.LinkMinecraftHandler(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("applicant link status = %d, want 403 (body=%s)", rec.Code, rec.Body.String())
+		}
+
+		unlinkReq := httptest.NewRequest(http.MethodDelete, "/api/v1/account/minecraft", nil)
+		unlinkReq = unlinkReq.WithContext(auth.WithUser(unlinkReq.Context(), applicantUser))
+		unlinkRec := httptest.NewRecorder()
+		h.UnlinkMinecraftHandler(unlinkRec, unlinkReq)
+		if unlinkRec.Code != http.StatusForbidden {
+			t.Fatalf("applicant unlink status = %d, want 403 (body=%s)", unlinkRec.Code, unlinkRec.Body.String())
+		}
+	})
+
+	t.Run("links via mojang and unlinks for member role", func(t *testing.T) {
 		pool, queries, logger := newMockQueries(t)
 		mcUUID, _ := auth.ParseUUID("10000000-0000-0000-0000-000000000222")
 		h := NewAccountHandler(queries, nil, stubMojang{profile: mojang.Profile{ID: mcUUID, Name: "MossByte"}}, logger)
@@ -251,12 +274,12 @@ func TestAccountLinkAndUnlinkMinecraft(t *testing.T) {
 		}
 		fullUserCols := append(append([]string{}, userCols...), "minecraft_id", "player_username")
 
-		// Link flow (using applicant role to verify every authenticated user can link)
+		// Link flow for an unlinked member
 		pool.ExpectQuery("GetPlayerRecordByUsername").WithArgs("mossbyte").WillReturnError(pgx.ErrNoRows)
 		pool.ExpectQuery("GetUserByIDForUpdate").WithArgs(userID).WillReturnRows(
 			pgxmock.NewRows(userCols).AddRow(
 				userID, "222222222222222222", "moss_dc", nil, nil,
-				auth.RoleApplicant, pgtype.UUID{}, pgtype.Text{}, now, now,
+				auth.RoleMember, pgtype.UUID{}, pgtype.Text{}, now, now,
 			),
 		)
 		pool.ExpectQuery("GetPlayerRecordByUsername").WithArgs("MossByte").WillReturnError(pgx.ErrNoRows)
@@ -271,13 +294,13 @@ func TestAccountLinkAndUnlinkMinecraft(t *testing.T) {
 		pool.ExpectQuery("GetUserByID").WithArgs(userID).WillReturnRows(
 			pgxmock.NewRows(fullUserCols).AddRow(
 				userID, "222222222222222222", "moss_dc", nil, nil,
-				auth.RoleApplicant, playerID, pgtype.Text{}, now, now,
+				auth.RoleMember, playerID, pgtype.Text{}, now, now,
 				mcUUID, pgtype.Text{String: "MossByte", Valid: true},
 			),
 		)
 
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/account/minecraft", strings.NewReader(`{"minecraftUsername":"mossbyte"}`))
-		req = req.WithContext(auth.WithUser(req.Context(), &auth.SessionUser{UserID: userID, Role: auth.RoleApplicant}))
+		req = req.WithContext(auth.WithUser(req.Context(), &auth.SessionUser{UserID: userID, Role: auth.RoleMember}))
 		rec := httptest.NewRecorder()
 		h.LinkMinecraftHandler(rec, req)
 

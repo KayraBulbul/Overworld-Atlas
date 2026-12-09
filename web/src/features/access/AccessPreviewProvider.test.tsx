@@ -1,6 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { applicationNavigation } from '../applications/applicationsApi'
+import { AuthContext } from '../auth/authContext'
+import { renderWithQueryClient } from '../../test/renderWithQueryClient'
 import { useAccessPreview } from './accessContext'
 import { AccessPreviewProvider } from './AccessPreviewProvider'
 
@@ -9,8 +12,14 @@ function PreviewControls() {
 
   return (
     <>
-      <button type="button" onClick={openJoinPreview}>
+      <button type="button" onClick={() => openJoinPreview()}>
         Open application
+      </button>
+      <button
+        type="button"
+        onClick={() => openJoinPreview({ notice: 'no_account' })}
+      >
+        Open join no-account
       </button>
       <button type="button" onClick={() => openLoginPreview()}>
         Open login
@@ -26,10 +35,25 @@ function PreviewControls() {
 }
 
 describe('AccessPreviewProvider', () => {
-  it('shows a fillable application preview with submission disabled', async () => {
-    const user = userEvent.setup()
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
 
-    render(
+  it('validates and starts one-step Discord OAuth application submission', async () => {
+    const user = userEvent.setup()
+    const redirectSpy = vi
+      .spyOn(applicationNavigation, 'redirectTo')
+      .mockImplementation(() => {})
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          authorizeUrl: 'https://discord.com/oauth2/authorize?state=test-state',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    renderWithQueryClient(
       <AccessPreviewProvider>
         <PreviewControls />
       </AccessPreviewProvider>,
@@ -61,15 +85,43 @@ describe('AccessPreviewProvider', () => {
       screen.getByLabelText('Minecraft Java username'),
       'PreviewPlayer',
     )
-    expect(screen.getByLabelText('Minecraft Java username')).toHaveValue(
-      'PreviewPlayer',
+    await user.type(
+      screen.getByLabelText(/Introduction or connection to the group/i),
+      'Invited by Spizl to build a mountain railway.',
+    )
+
+    // Submitting without rules checkbox shows validation error and does not call API.
+    await user.click(
+      screen.getByRole('button', { name: 'Continue with Discord & submit' }),
     )
     expect(
-      screen.getByRole('button', { name: 'Continue with Discord' }),
-    ).toBeDisabled()
-    expect(
-      screen.getByRole('button', { name: 'Submit application' }),
-    ).toBeDisabled()
+      screen.getByText(/You must agree to follow the server rules/i),
+    ).toBeInTheDocument()
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    await user.click(
+      screen.getByRole('checkbox', { name: /respect fellow players/i }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Continue with Discord & submit' }),
+    )
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/v1/applications/start',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            minecraftUsername: 'PreviewPlayer',
+            introduction: 'Invited by Spizl to build a mountain railway.',
+            rulesAccepted: true,
+          }),
+        }),
+      )
+      expect(redirectSpy).toHaveBeenCalledWith(
+        'https://discord.com/oauth2/authorize?state=test-state',
+      )
+    })
 
     await user.keyboard('{Escape}')
     expect(
@@ -78,10 +130,123 @@ describe('AccessPreviewProvider', () => {
     expect(openButton).toHaveFocus()
   })
 
+  it('shows a contextual banner when opened after login finds no account', async () => {
+    const user = userEvent.setup()
+
+    renderWithQueryClient(
+      <AccessPreviewProvider>
+        <PreviewControls />
+      </AccessPreviewProvider>,
+    )
+
+    await user.click(
+      screen.getByRole('button', { name: 'Open join no-account' }),
+    )
+
+    expect(
+      screen.getByText('No community account found for that Discord user'),
+    ).toBeInTheDocument()
+  })
+
+  it('submits directly for a signed-in applicant without repeating OAuth', async () => {
+    const user = userEvent.setup()
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation((input, init) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        if (url.endsWith('/account/applications')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ latest: null, applications: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          )
+        }
+        if (url.endsWith('/applications') && init?.method === 'POST') {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                application: {
+                  applicationId: 'app-1',
+                  minecraftUsername: 'ReapplyMC',
+                  minecraftUuid: null,
+                  introduction: 'Updated application with friend reference.',
+                  rulesAcceptedAt: '2026-12-09T12:00:00Z',
+                  status: 'pending',
+                  decisionReason: null,
+                  reviewedAt: null,
+                  createdAt: '2026-12-09T12:00:00Z',
+                  updatedAt: '2026-12-09T12:00:00Z',
+                },
+              }),
+              { status: 201, headers: { 'Content-Type': 'application/json' } },
+            ),
+          )
+        }
+        return Promise.resolve(new Response(null, { status: 204 }))
+      })
+
+    renderWithQueryClient(
+      <AuthContext
+        value={{
+          user: {
+            userId: 'u-app',
+            discordId: '999999999999999999',
+            discordUsername: 'reapply_dc',
+            discordGlobalName: 'Reapply',
+            discordAvatarUrl: null,
+            role: 'applicant',
+            themePreference: null,
+            player: null,
+            canAuthor: false,
+          },
+          isLoading: false,
+          isError: false,
+          persistThemePreference: () => {},
+        }}
+      >
+        <AccessPreviewProvider>
+          <PreviewControls />
+        </AccessPreviewProvider>
+      </AuthContext>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Open application' }))
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Submit application' }),
+      ).toBeInTheDocument()
+    })
+
+    await user.type(
+      screen.getByLabelText('Minecraft Java username'),
+      'ReapplyMC',
+    )
+    await user.type(
+      screen.getByLabelText(/Introduction or connection to the group/i),
+      'Updated application with friend reference.',
+    )
+    await user.click(
+      screen.getByRole('checkbox', { name: /respect fellow players/i }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Submit application' }))
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/v1/applications',
+        expect.objectContaining({
+          method: 'POST',
+        }),
+      )
+    })
+    expect(screen.getByText('Application received')).toBeInTheDocument()
+  })
+
   it('opens a separate login preview without application fields', async () => {
     const user = userEvent.setup()
 
-    render(
+    renderWithQueryClient(
       <AccessPreviewProvider>
         <PreviewControls />
       </AccessPreviewProvider>,
@@ -98,17 +263,8 @@ describe('AccessPreviewProvider', () => {
     expect(
       screen.queryByLabelText('Minecraft Java username'),
     ).not.toBeInTheDocument()
-  })
 
-  it('shows a clear notice and join shortcut when Discord login finds no account', async () => {
-    const user = userEvent.setup()
-
-    render(
-      <AccessPreviewProvider>
-        <PreviewControls />
-      </AccessPreviewProvider>,
-    )
-
+    await user.click(screen.getByRole('button', { name: 'Close login dialog' }))
     await user.click(
       screen.getByRole('button', { name: 'Open no-account error' }),
     )
