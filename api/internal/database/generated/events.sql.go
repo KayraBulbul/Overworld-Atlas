@@ -400,6 +400,79 @@ func (q *Queries) ListEventsPage(ctx context.Context, arg ListEventsPageParams) 
 	return items, nil
 }
 
+const listEventsStartingBetween = `-- name: ListEventsStartingBetween :many
+SELECT
+  e.event_id,
+  e.slug,
+  e.title,
+  e.description,
+  e.start_date,
+  e.end_date,
+  e.published_at,
+  p.minecraft_id,
+  p.username,
+  u.discord_id
+FROM events AS e
+JOIN players AS p
+  ON e.organiser_id = p.player_id
+LEFT JOIN users AS u
+  ON p.player_id = u.player_id
+WHERE
+  e.is_published = TRUE
+  AND e.start_date > $1::timestamptz
+  AND e.start_date <= $2::timestamptz
+ORDER BY e.start_date ASC, e.event_id ASC
+`
+
+type ListEventsStartingBetweenParams struct {
+	WindowStart pgtype.Timestamptz `json:"window_start"`
+	WindowEnd   pgtype.Timestamptz `json:"window_end"`
+}
+
+type ListEventsStartingBetweenRow struct {
+	EventID     pgtype.UUID        `json:"event_id"`
+	Slug        string             `json:"slug"`
+	Title       string             `json:"title"`
+	Description string             `json:"description"`
+	StartDate   pgtype.Timestamptz `json:"start_date"`
+	EndDate     pgtype.Timestamptz `json:"end_date"`
+	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	MinecraftID pgtype.UUID        `json:"minecraft_id"`
+	Username    string             `json:"username"`
+	DiscordID   pgtype.Text        `json:"discord_id"`
+}
+
+func (q *Queries) ListEventsStartingBetween(ctx context.Context, arg ListEventsStartingBetweenParams) ([]ListEventsStartingBetweenRow, error) {
+	rows, err := q.db.Query(ctx, listEventsStartingBetween, arg.WindowStart, arg.WindowEnd)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEventsStartingBetweenRow
+	for rows.Next() {
+		var i ListEventsStartingBetweenRow
+		if err := rows.Scan(
+			&i.EventID,
+			&i.Slug,
+			&i.Title,
+			&i.Description,
+			&i.StartDate,
+			&i.EndDate,
+			&i.PublishedAt,
+			&i.MinecraftID,
+			&i.Username,
+			&i.DiscordID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateEvent = `-- name: UpdateEvent :one
 UPDATE events
 SET

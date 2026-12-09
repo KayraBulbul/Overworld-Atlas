@@ -35,6 +35,7 @@ services:
       ADMIN_DISCORD_IDS: ${ADMIN_DISCORD_IDS:-}
       SESSION_TTL: ${SESSION_TTL:-720h}
       COOKIE_SECURE: "true"
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-}
 
   caddy:
     image: caddy:2-alpine

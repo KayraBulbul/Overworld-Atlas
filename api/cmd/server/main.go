@@ -48,19 +48,20 @@ func corsOptions(allowedOrigin string) cors.Options {
 }
 
 type routerDeps struct {
-	logger          *slog.Logger
-	allowedOrigin   string
-	webBaseURL      string
-	cache           *minecraft.Cache
-	address         string
-	dbQueries       *database.Queries
-	txStarter       handlers.TxStarter
-	ping            func(context.Context) error
-	discordClient   handlers.DiscordOAuthClient
-	mojangClient    handlers.MojangLookup
-	adminDiscordIDs map[string]struct{}
-	sessionTTL      time.Duration
-	cookieSecure    bool
+	logger           *slog.Logger
+	allowedOrigin    string
+	webBaseURL       string
+	cache            *minecraft.Cache
+	address          string
+	dbQueries        *database.Queries
+	txStarter        handlers.TxStarter
+	ping             func(context.Context) error
+	discordClient    handlers.DiscordOAuthClient
+	mojangClient     handlers.MojangLookup
+	adminDiscordIDs  map[string]struct{}
+	sessionTTL       time.Duration
+	cookieSecure     bool
+	internalAPIToken string
 }
 
 func newRouter(deps routerDeps) http.Handler {
@@ -82,8 +83,14 @@ func newRouter(deps routerDeps) http.Handler {
 	)
 	accountHandler := handlers.NewAccountHandler(deps.dbQueries, deps.logger)
 	adminHandler := handlers.NewAdminHandler(deps.dbQueries, deps.txStarter, deps.mojangClient, deps.logger)
+	botNotifier := handlers.NewBotNotifier(deps.dbQueries, deps.logger)
+	internalHandler := handlers.NewInternalHandler(deps.dbQueries, botNotifier, deps.logger)
 	storyHandler := handlers.NewStoryHandler(deps.dbQueries, deps.logger)
+	storyHandler.SetTxStarter(deps.txStarter)
+	storyHandler.SetNotifier(botNotifier)
 	eventsHandler := handlers.NewEventsHandler(deps.dbQueries, deps.logger)
+	eventsHandler.SetTxStarter(deps.txStarter)
+	eventsHandler.SetNotifier(botNotifier)
 	playerHandler := handlers.NewPlayerHandler(deps.dbQueries, deps.logger)
 
 	r.Use(middleware.RequestLogger(deps.logger))
@@ -155,6 +162,17 @@ func newRouter(deps routerDeps) http.Handler {
 			r.Post("/admin/members", adminHandler.CreateMemberHandler)
 			r.Patch("/admin/members/{userId}", adminHandler.UpdateMemberHandler)
 		})
+	})
+
+	// Bearer-authenticated internal endpoints for the Discord bot (served over HTTPS,
+	// mounted outside /api/v1 so browser Origin/cookie CSRF middleware does not apply).
+	r.Route("/internal/v1", func(r chi.Router) {
+		r.Use(auth.NoStore)
+		r.Use(auth.RequireInternalToken(deps.internalAPIToken))
+
+		r.Get("/notifications/pending", internalHandler.ListPendingNotificationsHandler)
+		r.Post("/notifications/{id}/delivered", internalHandler.MarkNotificationDeliveredHandler)
+		r.Get("/users/by-discord/{discordId}", internalHandler.GetUserByDiscordIDHandler)
 	})
 
 	return r
@@ -249,19 +267,20 @@ func main() {
 	mojangClient := mojang.NewClient(cfg.MojangAPIBaseURL)
 
 	router := newRouter(routerDeps{
-		logger:          logger,
-		allowedOrigin:   cfg.CORSAllowedOrigin,
-		webBaseURL:      cfg.WebBaseURL,
-		cache:           cache,
-		address:         address,
-		dbQueries:       dbQueries,
-		txStarter:       pool,
-		ping:            pool.Ping,
-		discordClient:   discordClient,
-		mojangClient:    mojangClient,
-		adminDiscordIDs: cfg.AdminDiscordIDs,
-		sessionTTL:      cfg.SessionTTL,
-		cookieSecure:    cfg.CookieSecure,
+		logger:           logger,
+		allowedOrigin:    cfg.CORSAllowedOrigin,
+		webBaseURL:       cfg.WebBaseURL,
+		cache:            cache,
+		address:          address,
+		dbQueries:        dbQueries,
+		txStarter:        pool,
+		ping:             pool.Ping,
+		discordClient:    discordClient,
+		mojangClient:     mojangClient,
+		adminDiscordIDs:  cfg.AdminDiscordIDs,
+		sessionTTL:       cfg.SessionTTL,
+		cookieSecure:     cfg.CookieSecure,
+		internalAPIToken: cfg.InternalAPIToken,
 	})
 
 	server := &http.Server{

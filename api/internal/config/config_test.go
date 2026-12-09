@@ -18,6 +18,7 @@ func TestLoadDefaultsAndValidation(t *testing.T) {
 		t.Setenv("ADMIN_DISCORD_IDS", "")
 		t.Setenv("SESSION_TTL", "")
 		t.Setenv("COOKIE_SECURE", "")
+		t.Setenv("INTERNAL_API_TOKEN", "")
 	}
 
 	t.Run("applies defaults for optional variables", func(t *testing.T) {
@@ -80,6 +81,27 @@ func TestLoadDefaultsAndValidation(t *testing.T) {
 		}
 		if len(cfg.AdminDiscordIDs) != 2 {
 			t.Fatalf("AdminDiscordIDs len = %d, want 2", len(cfg.AdminDiscordIDs))
+		}
+	})
+
+	t.Run("validates INTERNAL_API_TOKEN minimum length", func(t *testing.T) {
+		clearAuthEnv(t)
+		t.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/db")
+		t.Setenv("MINECRAFT_SERVER_HOST", "mc.example.com")
+		t.Setenv("MINECRAFT_SERVER_PORT", "25565")
+		t.Setenv("INTERNAL_API_TOKEN", "too-short")
+
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "INTERNAL_API_TOKEN") {
+			t.Fatalf("Load() error = %v, want INTERNAL_API_TOKEN validation error", err)
+		}
+
+		t.Setenv("INTERNAL_API_TOKEN", "0123456789abcdef0123456789abcdef")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if cfg.InternalAPIToken != "0123456789abcdef0123456789abcdef" {
+			t.Fatalf("InternalAPIToken = %q", cfg.InternalAPIToken)
 		}
 	})
 

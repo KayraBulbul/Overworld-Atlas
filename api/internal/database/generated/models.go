@@ -8,6 +8,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type BotNotification struct {
+	NotificationID pgtype.UUID        `json:"notification_id"`
+	Kind           string             `json:"kind"`
+	DedupeKey      pgtype.Text        `json:"dedupe_key"`
+	Payload        []byte             `json:"payload"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	DeliveredAt    pgtype.Timestamptz `json:"delivered_at"`
+}
+
 type Event struct {
 	EventID     pgtype.UUID        `json:"event_id"`
 	OrganiserID pgtype.UUID        `json:"organiser_id"`
