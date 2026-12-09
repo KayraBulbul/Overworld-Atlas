@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { resolveSecureBlueMapUrl } from '../api/blueMap'
 import {
@@ -32,37 +32,7 @@ export function HomePage({
     blueMapUrl,
     siteContent.server.blueMapHomeHash,
   )
-  const saveDataEnabled =
-    typeof navigator !== 'undefined' &&
-    Boolean(
-      (navigator as Navigator & { connection?: { saveData?: boolean } })
-        .connection?.saveData,
-    )
-  const mapStageRef = useRef<HTMLDivElement | null>(null)
-  const [shouldLoadMap, setShouldLoadMap] = useState(
-    () => !saveDataEnabled && typeof IntersectionObserver === 'undefined',
-  )
-
-  useEffect(() => {
-    if (!liveMapUrl || saveDataEnabled || shouldLoadMap) {
-      return
-    }
-    const element = mapStageRef.current
-    if (!element || typeof IntersectionObserver === 'undefined') {
-      return
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setShouldLoadMap(true)
-          observer.disconnect()
-        }
-      },
-      { rootMargin: '100px' },
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [liveMapUrl, saveDataEnabled, shouldLoadMap])
+  const [isLiveMapActive, setIsLiveMapActive] = useState(false)
   const statusQuery = useServerStatus()
   const storiesQuery = useStories({ page: 1, pageSize: 3 })
   const nextEventQuery = useEvents({
@@ -206,32 +176,47 @@ export function HomePage({
                 <span aria-hidden="true" />
                 World map
               </span>
-              <div className="map-window-controls" aria-hidden="true">
-                <span>-</span>
-                <span>o</span>
-                <span>+</span>
-              </div>
+              {liveMapUrl && isLiveMapActive ? (
+                <button
+                  className="map-window-action"
+                  type="button"
+                  onClick={() => setIsLiveMapActive(false)}
+                >
+                  Close preview
+                </button>
+              ) : null}
             </div>
             {liveMapUrl ? (
-              <div className="map-preview-stage" ref={mapStageRef}>
-                {shouldLoadMap ? (
+              <div className="map-preview-stage">
+                {isLiveMapActive ? (
                   <BlueMapFrame
                     src={liveMapUrl}
-                    variant="embedded"
-                    locked
+                    variant="vantage"
                     title="Live world map preview"
                   />
                 ) : (
-                  <MapPreview
-                    ariaLabel="Stylised atlas preview with rivers, routes, and settlement markers"
-                    scaleLabel={null}
-                  />
+                  <>
+                    <MapPreview
+                      ariaLabel="Stylised atlas preview with rivers, routes, and settlement markers"
+                      scaleLabel={null}
+                    />
+                    <div className="map-launch-overlay">
+                      <div className="map-launch-card">
+                        <p className="eyebrow">Live 3D BlueMap</p>
+                        <button
+                          className="map-launch-button"
+                          type="button"
+                          onClick={() => setIsLiveMapActive(true)}
+                        >
+                          Load interactive map
+                        </button>
+                        <p className="map-launch-note">
+                          Loads on demand to keep the home page fast.
+                        </p>
+                      </div>
+                    </div>
+                  </>
                 )}
-                <Link
-                  className="bluemap-locked-link"
-                  to="/map"
-                  aria-label="Open interactive world map"
-                />
               </div>
             ) : (
               <MapPreview ariaLabel="Stylised placeholder map with rivers, routes, and settlement markers" />
@@ -239,7 +224,9 @@ export function HomePage({
             <div className="map-window-footer">
               <span>
                 {liveMapUrl
-                  ? 'Live 3D BlueMap · Fixed vantage'
+                  ? isLiveMapActive
+                    ? 'Live 3D BlueMap · Drag to look around'
+                    : 'Live 3D BlueMap · Click to load inline'
                   : 'Static atlas preview / Not live'}
               </span>
               <Link to="/map">
