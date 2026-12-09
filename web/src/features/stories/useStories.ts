@@ -42,11 +42,15 @@ export function prefetchStory(queryClient: QueryClient, slug: string) {
   })
 }
 
-export function useStories(params: FetchStoriesParams = {}) {
+export function useStories(
+  params: FetchStoriesParams = {},
+  options: { enabled?: boolean } = {},
+) {
   return useQuery({
     queryKey: storiesQueryKey(params),
     queryFn: ({ signal }) => fetchStories(params, signal),
     placeholderData: keepPreviousData,
+    enabled: options.enabled ?? true,
   })
 }
 

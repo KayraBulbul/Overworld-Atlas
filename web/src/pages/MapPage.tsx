@@ -11,7 +11,10 @@ type MapPageProps = {
 export function MapPage({
   blueMapUrl = import.meta.env.VITE_BLUEMAP_URL,
 }: MapPageProps) {
-  const liveMapUrl = resolveSecureBlueMapUrl(blueMapUrl)
+  const liveMapUrl = resolveSecureBlueMapUrl(
+    blueMapUrl,
+    siteContent.server.blueMapFullHash,
+  )
 
   return (
     <>
@@ -49,7 +52,7 @@ export function MapPage({
             <div className="map-window-toolbar">
               <span className="map-window-title">
                 <span aria-hidden="true" />
-                Overworld Atlas live BlueMap
+                Live BlueMap
               </span>
             </div>
             <BlueMapFrame src={liveMapUrl} />

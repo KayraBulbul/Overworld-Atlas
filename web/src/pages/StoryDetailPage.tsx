@@ -1,12 +1,53 @@
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { ApiError } from '../api/client'
 import { formatStoryDate } from '../api/dateTime'
 import { DetailShell, splitParagraphs } from '../components/content/DetailShell'
 import { PlayerHead } from '../features/server-status/PlayerHead'
-import { useStory } from '../features/stories/useStories'
+import type { StoryDetail } from '../features/stories/storiesApi'
+import { useStory, useUpdateStory } from '../features/stories/useStories'
 
 export function StoryDetailPage() {
   const { slug = '' } = useParams()
   const storyQuery = useStory(slug)
+  const publishMutation = useUpdateStory(slug)
+  const [publishingSlug, setPublishingSlug] = useState<string | null>(null)
+  const [publishError, setPublishError] = useState<{
+    slug: string
+    message: string
+  } | null>(null)
+
+  const isPublishingCurrent = publishingSlug === slug
+  const activePublishError =
+    publishError?.slug === slug ? publishError.message : null
+
+  async function handlePublish(story: StoryDetail) {
+    setPublishError(null)
+    setPublishingSlug(slug)
+    try {
+      // Refetch before full-object PATCH so concurrent edits in another tab aren't overwritten.
+      const latest = (await storyQuery.refetch()).data ?? story
+      if (latest.isPublished) {
+        return
+      }
+      await publishMutation.mutateAsync({
+        title: latest.title,
+        excerpt: latest.excerptIsAuto ? undefined : latest.excerpt || undefined,
+        body: latest.body,
+        isPublished: true,
+      })
+    } catch (error) {
+      setPublishError({
+        slug,
+        message:
+          error instanceof ApiError
+            ? error.message
+            : 'Unable to publish this story right now.',
+      })
+    } finally {
+      setPublishingSlug((current) => (current === slug ? null : current))
+    }
+  }
 
   return (
     <DetailShell
@@ -49,15 +90,33 @@ export function StoryDetailPage() {
                 </div>
               </div>
               {story.canManage ? (
-                <Link
-                  className="secondary-button"
-                  to={`/stories/${encodeURIComponent(story.slug)}/edit`}
-                >
-                  Edit story
-                </Link>
+                <div className="detail-meta-actions">
+                  {story.isPublished === false ? (
+                    <button
+                      className="primary-button"
+                      type="button"
+                      disabled={isPublishingCurrent}
+                      onClick={() => void handlePublish(story)}
+                    >
+                      {isPublishingCurrent ? 'Publishing...' : 'Publish story'}
+                    </button>
+                  ) : null}
+                  <Link
+                    className="secondary-button"
+                    to={`/stories/${encodeURIComponent(story.slug)}/edit`}
+                  >
+                    Edit story
+                  </Link>
+                </div>
               ) : null}
             </div>
           </header>
+
+          {activePublishError ? (
+            <p className="form-error" role="alert">
+              {activePublishError}
+            </p>
+          ) : null}
 
           {story.excerpt ? (
             <p className="detail-excerpt">{story.excerpt}</p>

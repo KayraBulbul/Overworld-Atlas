@@ -1,4 +1,4 @@
-import brandLogo from '../../assets/branding/overworld-atlas-logo.webp'
+import brandLogo from '../../assets/branding/goon-squad-logo.webp'
 import { useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useAccessPreview } from '../../features/access/accessContext'
@@ -49,7 +49,7 @@ export function SiteHeader() {
             src={brandLogo}
             alt="Overworld Atlas"
             width={288}
-            height={163}
+            height={172}
           />
         </Link>
 

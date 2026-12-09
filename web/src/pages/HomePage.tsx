@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { resolveSecureBlueMapUrl } from '../api/blueMap'
 import {
@@ -28,8 +28,41 @@ export function HomePage({
 }: HomePageProps = {}) {
   const queryClient = useQueryClient()
   const { openJoinPreview } = useAccessPreview()
-  const liveMapUrl = resolveSecureBlueMapUrl(blueMapUrl)
-  const [isLiveMapActive, setIsLiveMapActive] = useState(false)
+  const liveMapUrl = resolveSecureBlueMapUrl(
+    blueMapUrl,
+    siteContent.server.blueMapHomeHash,
+  )
+  const saveDataEnabled =
+    typeof navigator !== 'undefined' &&
+    Boolean(
+      (navigator as Navigator & { connection?: { saveData?: boolean } })
+        .connection?.saveData,
+    )
+  const mapStageRef = useRef<HTMLDivElement | null>(null)
+  const [shouldLoadMap, setShouldLoadMap] = useState(
+    () => !saveDataEnabled && typeof IntersectionObserver === 'undefined',
+  )
+
+  useEffect(() => {
+    if (!liveMapUrl || saveDataEnabled || shouldLoadMap) {
+      return
+    }
+    const element = mapStageRef.current
+    if (!element || typeof IntersectionObserver === 'undefined') {
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShouldLoadMap(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '100px' },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [liveMapUrl, saveDataEnabled, shouldLoadMap])
   const statusQuery = useServerStatus()
   const storiesQuery = useStories({ page: 1, pageSize: 3 })
   const nextEventQuery = useEvents({
@@ -171,61 +204,42 @@ export function HomePage({
             <div className="map-window-toolbar">
               <span className="map-window-title">
                 <span aria-hidden="true" />
-                {liveMapUrl && isLiveMapActive
-                  ? 'Overworld Atlas live BlueMap'
-                  : 'Overworld Atlas world map'}
+                World map
               </span>
-              {liveMapUrl && isLiveMapActive ? (
-                <button
-                  className="map-window-action"
-                  type="button"
-                  onClick={() => setIsLiveMapActive(false)}
-                >
-                  Close preview
-                </button>
-              ) : (
-                <div className="map-window-controls" aria-hidden="true">
-                  <span>-</span>
-                  <span>o</span>
-                  <span>+</span>
-                </div>
-              )}
+              <div className="map-window-controls" aria-hidden="true">
+                <span>-</span>
+                <span>o</span>
+                <span>+</span>
+              </div>
             </div>
             {liveMapUrl ? (
-              isLiveMapActive ? (
-                <BlueMapFrame src={liveMapUrl} variant="embedded" />
-              ) : (
-                <div className="map-preview-stage">
+              <div className="map-preview-stage" ref={mapStageRef}>
+                {shouldLoadMap ? (
+                  <BlueMapFrame
+                    src={liveMapUrl}
+                    variant="embedded"
+                    locked
+                    title="Live world map preview"
+                  />
+                ) : (
                   <MapPreview
                     ariaLabel="Stylised atlas preview with rivers, routes, and settlement markers"
                     scaleLabel={null}
                   />
-                  <div className="map-launch-overlay">
-                    <div className="map-launch-card">
-                      <p className="eyebrow">Live 3D BlueMap</p>
-                      <button
-                        className="map-launch-button"
-                        type="button"
-                        onClick={() => setIsLiveMapActive(true)}
-                      >
-                        Load interactive map
-                      </button>
-                      <p className="map-launch-note">
-                        Loads on demand to keep the home page fast.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )
+                )}
+                <Link
+                  className="bluemap-locked-link"
+                  to="/map"
+                  aria-label="Open interactive world map"
+                />
+              </div>
             ) : (
               <MapPreview ariaLabel="Stylised placeholder map with rivers, routes, and settlement markers" />
             )}
             <div className="map-window-footer">
               <span>
                 {liveMapUrl
-                  ? isLiveMapActive
-                    ? 'Live BlueMap active'
-                    : 'Live 3D BlueMap · Click to load inline'
+                  ? 'Live 3D BlueMap · Fixed vantage'
                   : 'Static atlas preview / Not live'}
               </span>
               <Link to="/map">
@@ -300,9 +314,10 @@ export function HomePage({
                       <p>{story.excerpt}</p>
                     </div>
                     <p className="story-author">
-                      <span aria-hidden="true">
-                        {story.author.username.charAt(0)}
-                      </span>
+                      <PlayerHead
+                        uuid={story.author.minecraftId}
+                        className="story-author-head"
+                      />
                       By {story.author.username}
                     </p>
                   </article>
@@ -365,9 +380,10 @@ export function HomePage({
                       {featuredEvent.description}
                     </p>
                     <p className="featured-event-organiser">
-                      <span aria-hidden="true">
-                        {featuredEvent.organiser.username.charAt(0)}
-                      </span>
+                      <PlayerHead
+                        uuid={featuredEvent.organiser.minecraftId}
+                        className="featured-event-organiser-head"
+                      />
                       Organised by {featuredEvent.organiser.username}
                     </p>
                     <Link

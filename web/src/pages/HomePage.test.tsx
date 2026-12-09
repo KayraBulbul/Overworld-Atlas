@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { siteContent } from '../content/siteContent'
@@ -144,6 +144,21 @@ describe('HomePage', () => {
       await screen.findByRole('link', { name: 'The Bridge Beneath the Fog' }),
     ).toHaveAttribute('href', '/stories/bridge-beneath-the-fog')
     expect(await screen.findAllByTestId('home-story-entry')).toHaveLength(2)
+    expect(
+      document.querySelector('.story-author .player-head-image'),
+    ).toHaveAttribute(
+      'src',
+      expect.stringContaining('00000000-0000-0000-0000-000000000010'),
+    )
+    expect(
+      document.querySelector('.featured-event-organiser .player-head-image'),
+    ).toHaveAttribute(
+      'src',
+      expect.stringContaining('00000000-0000-0000-0000-000000000011'),
+    )
+    expect(document.querySelector('.map-window-title')).toHaveTextContent(
+      'World map',
+    )
 
     expect(
       await screen.findByRole('heading', { name: 'End City Expedition' }),
@@ -235,7 +250,7 @@ describe('HomePage', () => {
     expect(screen.queryByTestId('player-preview')).not.toBeInTheDocument()
   })
 
-  it('loads the live BlueMap iframe inline on demand and allows closing it', async () => {
+  it('embeds a locked BlueMap vantage at the configured homepage hash and links to /map', async () => {
     mockHomeApi()
     const { container } = renderWithQueryClient(
       <MemoryRouter>
@@ -245,21 +260,19 @@ describe('HomePage', () => {
       </MemoryRouter>,
     )
 
-    expect(container.querySelector('iframe')).not.toBeInTheDocument()
     expect(screen.queryByText(/not live/i)).not.toBeInTheDocument()
-
-    const loadButton = screen.getByRole('button', {
-      name: /load interactive map/i,
-    })
-    fireEvent.click(loadButton)
 
     const iframe = container.querySelector('iframe')
     expect(iframe).toBeInTheDocument()
-    expect(iframe).toHaveAttribute('src', 'https://map.overworldatlas.example/')
     expect(iframe).toHaveAttribute(
-      'sandbox',
-      'allow-scripts allow-same-origin allow-popups',
+      'src',
+      `https://map.overworldatlas.example/${siteContent.server.blueMapHomeHash}`,
     )
+    expect(iframe).toHaveClass('bluemap-frame-locked')
+    expect(iframe).toHaveAttribute('inert')
+    expect(iframe).toHaveAttribute('aria-hidden', 'true')
+    expect(iframe).toHaveAttribute('tabindex', '-1')
+    expect(iframe).toHaveAttribute('sandbox', 'allow-scripts allow-same-origin')
     expect(screen.getByText('Loading live world map...')).toBeInTheDocument()
 
     fireEvent.load(iframe!)
@@ -267,11 +280,61 @@ describe('HomePage', () => {
       screen.queryByText('Loading live world map...'),
     ).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /close preview/i }))
+    expect(
+      screen.getByRole('link', { name: 'Open interactive world map' }),
+    ).toHaveAttribute('href', '/map')
+    expect(
+      screen.getByText('Live 3D BlueMap · Fixed vantage'),
+    ).toBeInTheDocument()
+  })
+
+  it('defers loading the locked BlueMap iframe until IntersectionObserver triggers', () => {
+    mockHomeApi()
+    let observerCallback: IntersectionObserverCallback | null = null
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+
+    class MockIntersectionObserver {
+      constructor(callback: IntersectionObserverCallback) {
+        observerCallback = callback
+      }
+      observe = observe
+      disconnect = disconnect
+      unobserve = vi.fn()
+      takeRecords = vi.fn(() => [])
+      root = null
+      rootMargin = ''
+      thresholds = []
+    }
+
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
+
+    const { container } = renderWithQueryClient(
+      <MemoryRouter>
+        <AccessPreviewProvider>
+          <HomePage blueMapUrl="https://map.overworldatlas.example/" />
+        </AccessPreviewProvider>
+      </MemoryRouter>,
+    )
+
+    expect(observe).toHaveBeenCalledTimes(1)
     expect(container.querySelector('iframe')).not.toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: /load interactive map/i }),
+      screen.getByRole('img', { name: /stylised atlas preview/i }),
     ).toBeInTheDocument()
+
+    act(() => {
+      observerCallback?.(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      )
+    })
+
+    expect(disconnect).toHaveBeenCalled()
+    expect(container.querySelector('iframe')).toHaveAttribute(
+      'src',
+      `https://map.overworldatlas.example/${siteContent.server.blueMapHomeHash}`,
+    )
   })
 
   it('keeps the static preview when no HTTPS BlueMap URL is configured', () => {
@@ -286,7 +349,7 @@ describe('HomePage', () => {
 
     expect(container.querySelector('iframe')).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: /load interactive map/i }),
+      screen.queryByRole('link', { name: 'Open interactive world map' }),
     ).not.toBeInTheDocument()
     expect(
       screen.getByText('Static atlas preview / Not live'),
