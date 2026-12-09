@@ -1,16 +1,21 @@
-import { render, screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import brandLogo from '../../assets/branding/goon-squad-logo.webp'
 import { AccessPreviewProvider } from '../../features/access/AccessPreviewProvider'
 import { AuthContext } from '../../features/auth/authContext'
 import { ThemeProvider } from '../../features/theme/ThemeProvider'
+import { renderWithQueryClient } from '../../test/renderWithQueryClient'
 import { SiteHeader } from './SiteHeader'
 
 describe('SiteHeader', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('links every content destination to its full page', () => {
-    render(
+    renderWithQueryClient(
       <MemoryRouter>
         <ThemeProvider>
           <AccessPreviewProvider>
@@ -57,7 +62,7 @@ describe('SiteHeader', () => {
   })
 
   it('marks a section route active without leaving Home selected', () => {
-    render(
+    renderWithQueryClient(
       <MemoryRouter initialEntries={['/stories/bridge-beneath-the-fog']}>
         <ThemeProvider>
           <AccessPreviewProvider>
@@ -79,7 +84,7 @@ describe('SiteHeader', () => {
   it('keeps login and join as separate intents', async () => {
     const user = userEvent.setup()
 
-    render(
+    renderWithQueryClient(
       <MemoryRouter>
         <ThemeProvider>
           <AccessPreviewProvider>
@@ -101,7 +106,7 @@ describe('SiteHeader', () => {
   it('opens and dismisses the compact navigation accessibly', async () => {
     const user = userEvent.setup()
 
-    render(
+    renderWithQueryClient(
       <MemoryRouter>
         <ThemeProvider>
           <AccessPreviewProvider>
@@ -127,8 +132,15 @@ describe('SiteHeader', () => {
     expect(menuButton).toHaveFocus()
   })
 
-  it('shows an Account link in place of Log In when signed in while preserving nav order', () => {
-    render(
+  it('hides Join and shows Admin link with pending badge for admins', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ applications: [], pendingCount: 2 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    renderWithQueryClient(
       <MemoryRouter>
         <AuthContext
           value={{
@@ -164,10 +176,60 @@ describe('SiteHeader', () => {
     expect(
       screen.queryByRole('button', { name: 'Log In' }),
     ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Join' }),
+    ).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Spizl/i })).toHaveAttribute(
       'href',
       '/account',
     )
-    expect(screen.getByRole('button', { name: 'Join' })).toBeEnabled()
+    expect(screen.getByRole('link', { name: /Admin/i })).toHaveAttribute(
+      'href',
+      '/admin',
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('link', { name: /Admin\s*2 pending applications/i }),
+      ).toHaveAttribute('href', '/admin')
+    })
+  })
+
+  it('shows Application status link in nav for signed-in applicants', () => {
+    renderWithQueryClient(
+      <MemoryRouter>
+        <AuthContext
+          value={{
+            user: {
+              userId: 'u-app',
+              discordId: '999999999999999999',
+              discordUsername: 'newcomer',
+              discordGlobalName: 'Newcomer',
+              discordAvatarUrl: null,
+              role: 'applicant',
+              themePreference: null,
+              player: null,
+              canAuthor: false,
+            },
+            isLoading: false,
+            isError: false,
+            persistThemePreference: () => {},
+          }}
+        >
+          <ThemeProvider>
+            <AccessPreviewProvider>
+              <SiteHeader />
+            </AccessPreviewProvider>
+          </ThemeProvider>
+        </AuthContext>
+      </MemoryRouter>,
+    )
+
+    expect(
+      screen.getByRole('link', { name: 'Application status' }),
+    ).toHaveAttribute('href', '/account')
+    expect(
+      screen.queryByRole('link', { name: /Admin/i }),
+    ).not.toBeInTheDocument()
   })
 })

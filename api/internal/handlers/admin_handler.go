@@ -547,6 +547,18 @@ func (h *AdminHandler) UpdateMemberHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if existing.Role == auth.RoleApplicant && nextRole != auth.RoleApplicant {
+		hasPending, pendingErr := q.HasPendingApplicationByUserID(r.Context(), existing.UserID)
+		if pendingErr != nil {
+			serverError(w, h.logger, "error checking pending application before role promotion", pendingErr)
+			return
+		}
+		if hasPending {
+			respond.WithError(w, http.StatusConflict, "pending_application_exists", "This applicant has a pending whitelist application. Approve or deny it in the Applications queue instead.")
+			return
+		}
+	}
+
 	now := pgtype.Timestamptz{Time: h.now().UTC(), Valid: true}
 	nextPlayerID := existing.PlayerID
 	if req.UnlinkPlayer {

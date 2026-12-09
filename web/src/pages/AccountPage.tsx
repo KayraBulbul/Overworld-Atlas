@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import {
   formatEventShortDate,
@@ -11,22 +11,23 @@ import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
 import { AccessDialog } from '../features/access/AccessDialog'
 import { useAccessPreview } from '../features/access/accessContext'
+import type {
+  AccountApplication,
+  ApplicationStatus,
+} from '../features/applications/applicationsApi'
 import {
-  discordLoginUrl,
-  type AdminPlayerOption,
-  type AuthUser,
-  type UserRole,
-} from '../features/auth/authApi'
+  useAccountApplications,
+  useAdminApplications,
+  useWithdrawApplication,
+} from '../features/applications/useApplications'
+import { discordLoginUrl, type UserRole } from '../features/auth/authApi'
 import { useAuth } from '../features/auth/authContext'
 import {
   useAccountEvents,
   useAccountStories,
-  useAdminMembers,
-  useCreateAdminMember,
   useLinkMinecraftAccount,
   useLogout,
   useUnlinkMinecraftAccount,
-  useUpdateAdminMember,
 } from '../features/auth/useAuth'
 import { useDeleteEvent } from '../features/events/useEvents'
 import { PlayerHead } from '../features/server-status/PlayerHead'
@@ -39,19 +40,42 @@ const roleLabels: Record<UserRole, string> = {
   admin: 'Admin',
 }
 
+const applicationStatusLabels: Record<ApplicationStatus, string> = {
+  pending: 'Pending review',
+  approved: 'Approved',
+  denied: 'Denied',
+  withdrawn: 'Withdrawn',
+}
+
+function describeApplicationNotice(code: string): string | null {
+  switch (code) {
+    case 'submitted':
+      return 'Your whitelist application has been submitted and is now pending admin review.'
+    case 'already_pending':
+      return 'You already have a pending whitelist application under review.'
+    case 'already_member':
+      return 'You are already an approved GoonSquadSMP member — welcome back!'
+    default:
+      return null
+  }
+}
+
 type PendingDelete =
   | { kind: 'story'; slug: string; title: string }
   | { kind: 'event'; slug: string; title: string }
+  | { kind: 'withdraw'; applicationId: string; minecraftUsername: string }
   | null
 
 export function AccountPage() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { user, isLoading } = useAuth()
   const { openJoinPreview } = useAccessPreview()
   const { theme, setTheme } = useTheme()
   const logoutMutation = useLogout()
   const linkMinecraftMutation = useLinkMinecraftAccount()
   const unlinkMinecraftMutation = useUnlinkMinecraftAccount()
+  const withdrawMutation = useWithdrawApplication()
   const deleteStoryMutation = useDeleteStory()
   const deleteEventMutation = useDeleteEvent()
   const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null)
@@ -59,9 +83,34 @@ export function AccountPage() {
   const [linkUsername, setLinkUsername] = useState('')
   const [linkError, setLinkError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [applicationNotice, setApplicationNotice] = useState<string | null>(
+    null,
+  )
 
-  const storiesQuery = useAccountStories(Boolean(user))
-  const eventsQuery = useAccountEvents(Boolean(user))
+  const noticeParam = searchParams.get('applicationNotice')
+  useEffect(() => {
+    if (!noticeParam) {
+      return
+    }
+    const message = describeApplicationNotice(noticeParam)
+    if (message) {
+      setApplicationNotice(message)
+    }
+    const next = new URLSearchParams(searchParams)
+    next.delete('applicationNotice')
+    setSearchParams(next, { replace: true })
+  }, [noticeParam, searchParams, setSearchParams])
+
+  const isMemberOrAdmin = user?.role === 'member' || user?.role === 'admin'
+  const isApplicant = user?.role === 'applicant'
+  const isAdmin = user?.role === 'admin'
+
+  const storiesQuery = useAccountStories(Boolean(isMemberOrAdmin))
+  const eventsQuery = useAccountEvents(Boolean(isMemberOrAdmin))
+  const applicationsQuery = useAccountApplications(Boolean(isApplicant))
+  const adminPendingQuery = useAdminApplications('pending', Boolean(isAdmin))
+
+  const latestApplication = applicationsQuery.data?.latest ?? null
 
   async function handleLogout() {
     setActionError(null)
@@ -120,15 +169,17 @@ export function AccountPage() {
     try {
       if (pendingDelete.kind === 'story') {
         await deleteStoryMutation.mutateAsync(pendingDelete.slug)
-      } else {
+      } else if (pendingDelete.kind === 'event') {
         await deleteEventMutation.mutateAsync(pendingDelete.slug)
+      } else {
+        await withdrawMutation.mutateAsync(pendingDelete.applicationId)
       }
       setPendingDelete(null)
     } catch (error) {
       setActionError(
         error instanceof ApiError
           ? error.message
-          : 'Unable to delete this entry right now.',
+          : 'Unable to complete this action right now.',
       )
     }
   }
@@ -136,8 +187,12 @@ export function AccountPage() {
   return (
     <>
       <PageMasthead
-        title="Account & publishing"
-        description="Manage your Discord identity, theme preference, field notes, and scheduled events."
+        title={isApplicant ? 'Application & account' : 'Account & publishing'}
+        description={
+          isApplicant
+            ? 'Track your whitelist application status, Discord identity, and theme preference.'
+            : 'Manage your Discord identity, Minecraft link, theme preference, field notes, and scheduled events.'
+        }
       />
 
       <section className="page-shell page-content" aria-label="Account hub">
@@ -165,7 +220,7 @@ export function AccountPage() {
               <button
                 className="secondary-button"
                 type="button"
-                onClick={openJoinPreview}
+                onClick={() => openJoinPreview()}
               >
                 Request Access (Join)
               </button>
@@ -173,6 +228,28 @@ export function AccountPage() {
           </div>
         ) : (
           <div className="account-stack">
+            {applicationNotice ? (
+              <p className="form-success-note" role="status">
+                {applicationNotice}
+              </p>
+            ) : null}
+
+            {isApplicant ? (
+              <ApplicantStatusCard
+                application={latestApplication}
+                isPending={applicationsQuery.isPending}
+                isError={applicationsQuery.isError}
+                onOpenJoin={() => openJoinPreview()}
+                onRequestWithdraw={(app) =>
+                  setPendingDelete({
+                    kind: 'withdraw',
+                    applicationId: app.applicationId,
+                    minecraftUsername: app.minecraftUsername,
+                  })
+                }
+              />
+            ) : null}
+
             <section
               className="account-card"
               aria-labelledby="account-identity-heading"
@@ -230,18 +307,20 @@ export function AccountPage() {
                         <PlayerHead uuid={user.player.minecraftId} />
                         <strong>{user.player.username}</strong>
                       </div>
-                      <button
-                        className="secondary-button"
-                        type="button"
-                        disabled={unlinkMinecraftMutation.isPending}
-                        onClick={() => void handleUnlinkMinecraft()}
-                      >
-                        {unlinkMinecraftMutation.isPending
-                          ? 'Unlinking...'
-                          : 'Unlink'}
-                      </button>
+                      {isMemberOrAdmin ? (
+                        <button
+                          className="secondary-button"
+                          type="button"
+                          disabled={unlinkMinecraftMutation.isPending}
+                          onClick={() => void handleUnlinkMinecraft()}
+                        >
+                          {unlinkMinecraftMutation.isPending
+                            ? 'Unlinking...'
+                            : 'Unlink'}
+                        </button>
+                      ) : null}
                     </div>
-                  ) : (
+                  ) : isMemberOrAdmin ? (
                     <div className="account-unlinked-actions">
                       <button
                         className="primary-button"
@@ -255,6 +334,11 @@ export function AccountPage() {
                         Link Minecraft account
                       </button>
                     </div>
+                  ) : (
+                    <p className="account-unlinked-note">
+                      Your Minecraft profile will be linked automatically when
+                      an admin approves your application.
+                    </p>
                   )}
                 </div>
 
@@ -297,189 +381,220 @@ export function AccountPage() {
               </p>
             ) : null}
 
-            <section
-              className="account-card"
-              aria-labelledby="my-stories-heading"
-            >
-              <div className="account-section-header">
-                <div>
-                  <p className="eyebrow">Field notes</p>
-                  <h2 id="my-stories-heading">My stories</h2>
-                </div>
-                {user.canAuthor ? (
-                  <Link className="primary-button" to="/stories/new">
-                    Write a story
+            {isAdmin ? (
+              <section
+                className="account-card admin-shortcut-card"
+                aria-labelledby="admin-shortcut-heading"
+              >
+                <div className="account-section-header">
+                  <div>
+                    <p className="eyebrow">Administration</p>
+                    <h2 id="admin-shortcut-heading">
+                      Whitelist queue &amp; members
+                    </h2>
+                  </div>
+                  <Link className="primary-button" to="/admin">
+                    Open Admin Queue
+                    {(adminPendingQuery.data?.pendingCount ?? 0) > 0
+                      ? ` (${adminPendingQuery.data?.pendingCount})`
+                      : ''}
                   </Link>
-                ) : null}
-              </div>
-
-              {!user.canAuthor ? (
-                <p className="account-subtext">
-                  {user.role === 'applicant'
-                    ? 'Publishing unlocks once your account is promoted to Member.'
-                    : 'Link your Minecraft player profile to write and publish stories.'}
-                </p>
-              ) : storiesQuery.isPending ? (
-                <p className="account-subtext">Loading your stories...</p>
-              ) : storiesQuery.isError ? (
-                <p className="form-error" role="alert">
-                  Unable to load your stories right now.
-                </p>
-              ) : (storiesQuery.data?.stories.length ?? 0) === 0 ? (
-                <p className="account-subtext">
-                  You have not written any stories or drafts yet.
-                </p>
-              ) : (
-                <div className="account-content-list">
-                  {storiesQuery.data?.stories.map((story) => (
-                    <article className="account-content-row" key={story.slug}>
-                      <div>
-                        <div className="account-row-badges">
-                          <span
-                            className="publish-badge"
-                            data-published={story.isPublished}
-                          >
-                            {story.isPublished ? 'Published' : 'Draft'}
-                          </span>
-                          <span className="account-row-date">
-                            {story.publishedAt
-                              ? formatStoryDate(story.publishedAt)
-                              : 'Not published yet'}
-                          </span>
-                        </div>
-                        <h3>
-                          <Link
-                            className="editorial-heading-link"
-                            to={`/stories/${encodeURIComponent(story.slug)}`}
-                          >
-                            {story.title}
-                          </Link>
-                        </h3>
-                        <p className="account-subtext">{story.excerpt}</p>
-                      </div>
-                      <div className="account-row-actions">
-                        <Link
-                          className="secondary-button"
-                          to={`/stories/${encodeURIComponent(story.slug)}/edit`}
-                        >
-                          Edit
-                        </Link>
-                        <button
-                          className="danger-button"
-                          type="button"
-                          onClick={() =>
-                            setPendingDelete({
-                              kind: 'story',
-                              slug: story.slug,
-                              title: story.title,
-                            })
-                          }
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </article>
-                  ))}
                 </div>
-              )}
-            </section>
-
-            <section
-              className="account-card"
-              aria-labelledby="my-events-heading"
-            >
-              <div className="account-section-header">
-                <div>
-                  <p className="eyebrow">Community calendar</p>
-                  <h2 id="my-events-heading">My events</h2>
-                </div>
-                {user.canAuthor ? (
-                  <Link className="primary-button" to="/events/new">
-                    Schedule an event
-                  </Link>
-                ) : null}
-              </div>
-
-              {!user.canAuthor ? (
                 <p className="account-subtext">
-                  {user.role === 'applicant'
-                    ? 'Event scheduling unlocks once your account is promoted to Member.'
-                    : 'Link your Minecraft player profile to schedule community events.'}
+                  Review pending server applications, copy manual whitelist
+                  commands, and manage Discord-to-Minecraft member links on the
+                  dedicated Admin page.
                 </p>
-              ) : eventsQuery.isPending ? (
-                <p className="account-subtext">Loading your events...</p>
-              ) : eventsQuery.isError ? (
-                <p className="form-error" role="alert">
-                  Unable to load your events right now.
-                </p>
-              ) : (eventsQuery.data?.events.length ?? 0) === 0 ? (
-                <p className="account-subtext">
-                  You have not created any events or drafts yet.
-                </p>
-              ) : (
-                <div className="account-content-list">
-                  {eventsQuery.data?.events.map((event) => (
-                    <article className="account-content-row" key={event.slug}>
-                      <div>
-                        <div className="account-row-badges">
-                          <span
-                            className="publish-badge"
-                            data-published={event.isPublished}
-                          >
-                            {event.isPublished ? 'Published' : 'Draft'}
-                          </span>
-                          <span
-                            className="event-status-badge"
-                            data-status={event.status}
-                          >
-                            {event.status}
-                          </span>
-                          <span className="account-row-date">
-                            {formatEventShortDate(event.startDate)} ·{' '}
-                            {formatEventTimeRange(
-                              event.startDate,
-                              event.endDate,
-                            )}
-                          </span>
-                        </div>
-                        <h3>
-                          <Link
-                            className="editorial-heading-link"
-                            to={`/events/${encodeURIComponent(event.slug)}`}
-                          >
-                            {event.title}
-                          </Link>
-                        </h3>
-                      </div>
-                      <div className="account-row-actions">
-                        <Link
-                          className="secondary-button"
-                          to={`/events/${encodeURIComponent(event.slug)}/edit`}
-                        >
-                          Edit
-                        </Link>
-                        <button
-                          className="danger-button"
-                          type="button"
-                          onClick={() =>
-                            setPendingDelete({
-                              kind: 'event',
-                              slug: event.slug,
-                              title: event.title,
-                            })
-                          }
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </section>
+              </section>
+            ) : null}
 
-            {user.role === 'admin' ? (
-              <AdminMembersPanel currentUser={user} />
+            {isMemberOrAdmin ? (
+              <>
+                <section
+                  className="account-card"
+                  aria-labelledby="my-stories-heading"
+                >
+                  <div className="account-section-header">
+                    <div>
+                      <p className="eyebrow">Field notes</p>
+                      <h2 id="my-stories-heading">My stories</h2>
+                    </div>
+                    {user.canAuthor ? (
+                      <Link className="primary-button" to="/stories/new">
+                        Write a story
+                      </Link>
+                    ) : null}
+                  </div>
+
+                  {!user.canAuthor ? (
+                    <p className="account-subtext">
+                      Link your Minecraft player profile above to write and
+                      publish stories.
+                    </p>
+                  ) : storiesQuery.isPending ? (
+                    <p className="account-subtext">Loading your stories...</p>
+                  ) : storiesQuery.isError ? (
+                    <p className="form-error" role="alert">
+                      Unable to load your stories right now.
+                    </p>
+                  ) : (storiesQuery.data?.stories.length ?? 0) === 0 ? (
+                    <p className="account-subtext">
+                      You have not written any stories or drafts yet.
+                    </p>
+                  ) : (
+                    <div className="account-content-list">
+                      {storiesQuery.data?.stories.map((story) => (
+                        <article
+                          className="account-content-row"
+                          key={story.slug}
+                        >
+                          <div>
+                            <div className="account-row-badges">
+                              <span
+                                className="publish-badge"
+                                data-published={story.isPublished}
+                              >
+                                {story.isPublished ? 'Published' : 'Draft'}
+                              </span>
+                              <span className="account-row-date">
+                                {story.publishedAt
+                                  ? formatStoryDate(story.publishedAt)
+                                  : 'Not published yet'}
+                              </span>
+                            </div>
+                            <h3>
+                              <Link
+                                className="editorial-heading-link"
+                                to={`/stories/${encodeURIComponent(story.slug)}`}
+                              >
+                                {story.title}
+                              </Link>
+                            </h3>
+                            <p className="account-subtext">{story.excerpt}</p>
+                          </div>
+                          <div className="account-row-actions">
+                            <Link
+                              className="secondary-button"
+                              to={`/stories/${encodeURIComponent(story.slug)}/edit`}
+                            >
+                              Edit
+                            </Link>
+                            <button
+                              className="danger-button"
+                              type="button"
+                              onClick={() =>
+                                setPendingDelete({
+                                  kind: 'story',
+                                  slug: story.slug,
+                                  title: story.title,
+                                })
+                              }
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section
+                  className="account-card"
+                  aria-labelledby="my-events-heading"
+                >
+                  <div className="account-section-header">
+                    <div>
+                      <p className="eyebrow">Community calendar</p>
+                      <h2 id="my-events-heading">My events</h2>
+                    </div>
+                    {user.canAuthor ? (
+                      <Link className="primary-button" to="/events/new">
+                        Schedule an event
+                      </Link>
+                    ) : null}
+                  </div>
+
+                  {!user.canAuthor ? (
+                    <p className="account-subtext">
+                      Link your Minecraft player profile above to schedule
+                      community events.
+                    </p>
+                  ) : eventsQuery.isPending ? (
+                    <p className="account-subtext">Loading your events...</p>
+                  ) : eventsQuery.isError ? (
+                    <p className="form-error" role="alert">
+                      Unable to load your events right now.
+                    </p>
+                  ) : (eventsQuery.data?.events.length ?? 0) === 0 ? (
+                    <p className="account-subtext">
+                      You have not created any events or drafts yet.
+                    </p>
+                  ) : (
+                    <div className="account-content-list">
+                      {eventsQuery.data?.events.map((event) => (
+                        <article
+                          className="account-content-row"
+                          key={event.slug}
+                        >
+                          <div>
+                            <div className="account-row-badges">
+                              <span
+                                className="publish-badge"
+                                data-published={event.isPublished}
+                              >
+                                {event.isPublished ? 'Published' : 'Draft'}
+                              </span>
+                              <span
+                                className="event-status-badge"
+                                data-status={event.status}
+                              >
+                                {event.status}
+                              </span>
+                              <span className="account-row-date">
+                                {formatEventShortDate(event.startDate)} ·{' '}
+                                {formatEventTimeRange(
+                                  event.startDate,
+                                  event.endDate,
+                                )}
+                              </span>
+                            </div>
+                            <h3>
+                              <Link
+                                className="editorial-heading-link"
+                                to={`/events/${encodeURIComponent(event.slug)}`}
+                              >
+                                {event.title}
+                              </Link>
+                            </h3>
+                          </div>
+                          <div className="account-row-actions">
+                            <Link
+                              className="secondary-button"
+                              to={`/events/${encodeURIComponent(event.slug)}/edit`}
+                            >
+                              Edit
+                            </Link>
+                            <button
+                              className="danger-button"
+                              type="button"
+                              onClick={() =>
+                                setPendingDelete({
+                                  kind: 'event',
+                                  slug: event.slug,
+                                  title: event.title,
+                                })
+                              }
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </>
             ) : null}
           </div>
         )}
@@ -494,7 +609,7 @@ export function AccountPage() {
           }
         }}
         className="link-minecraft-dialog"
-        closeLabel="Close link Minecraft dialog"
+        closeLabel="Close Minecraft account dialog"
         titleId="link-minecraft-dialog-title"
         descriptionId="link-minecraft-dialog-description"
       >
@@ -555,16 +670,28 @@ export function AccountPage() {
       <ConfirmDialog
         open={pendingDelete !== null}
         title={
-          pendingDelete?.kind === 'story' ? 'Delete story?' : 'Delete event?'
+          pendingDelete?.kind === 'story'
+            ? 'Delete story?'
+            : pendingDelete?.kind === 'event'
+              ? 'Delete event?'
+              : 'Withdraw application?'
         }
         description={
-          pendingDelete
-            ? `Permanently delete "${pendingDelete.title}"? This action cannot be undone.`
-            : ''
+          pendingDelete?.kind === 'withdraw'
+            ? `Withdraw your pending whitelist application for "${pendingDelete.minecraftUsername}"? You can submit a new application right away.`
+            : pendingDelete
+              ? `Permanently delete "${pendingDelete.title}"? This action cannot be undone.`
+              : ''
         }
-        confirmLabel="Delete permanently"
+        confirmLabel={
+          pendingDelete?.kind === 'withdraw'
+            ? 'Withdraw application'
+            : 'Delete permanently'
+        }
         isPending={
-          deleteStoryMutation.isPending || deleteEventMutation.isPending
+          deleteStoryMutation.isPending ||
+          deleteEventMutation.isPending ||
+          withdrawMutation.isPending
         }
         onConfirm={() => void handleConfirmDelete()}
         onClose={() => setPendingDelete(null)}
@@ -573,421 +700,140 @@ export function AccountPage() {
   )
 }
 
-function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
-  const adminQuery = useAdminMembers(true)
-  const createMutation = useCreateAdminMember()
-  const updateMutation = useUpdateAdminMember()
-
-  const [discordId, setDiscordId] = useState('')
-  const [discordUsername, setDiscordUsername] = useState('')
-  const [role, setRole] = useState<UserRole>('member')
-  const [linkMode, setLinkMode] = useState<'existing' | 'new' | 'none'>(
-    'existing',
-  )
-  const [selectedPlayerId, setSelectedPlayerId] = useState('')
-  const [minecraftUsername, setMinecraftUsername] = useState('')
-  const [minecraftId, setMinecraftId] = useState('')
-  const [linkingMemberId, setLinkingMemberId] = useState<string | null>(null)
-  const [inlineMcUsername, setInlineMcUsername] = useState('')
-  const [inlineMcUuid, setInlineMcUuid] = useState('')
-  const [feedback, setFeedback] = useState<{
-    kind: 'error' | 'success'
-    message: string
-  } | null>(null)
-
-  const members = adminQuery.data?.members ?? []
-  const players = adminQuery.data?.players ?? []
-
-  async function handleProvisionSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setFeedback(null)
-
-    try {
-      await createMutation.mutateAsync({
-        discordId: discordId.trim(),
-        discordUsername: discordUsername.trim() || undefined,
-        role,
-        playerId:
-          linkMode === 'existing' && selectedPlayerId
-            ? selectedPlayerId
-            : undefined,
-        minecraftUsername:
-          linkMode === 'new' && minecraftUsername.trim()
-            ? minecraftUsername.trim()
-            : undefined,
-        minecraftId:
-          linkMode === 'new' && minecraftId.trim()
-            ? minecraftId.trim()
-            : undefined,
-      })
-
-      setDiscordId('')
-      setDiscordUsername('')
-      setSelectedPlayerId('')
-      setMinecraftUsername('')
-      setMinecraftId('')
-      setFeedback({
-        kind: 'success',
-        message: 'New member account added.',
-      })
-    } catch (error) {
-      setFeedback({
-        kind: 'error',
-        message:
-          error instanceof ApiError
-            ? error.message
-            : 'Unable to create member account right now.',
-      })
-    }
-  }
-
-  async function handleInlineMinecraftLink(
-    member: AuthUser,
-    event: FormEvent<HTMLFormElement>,
-  ) {
-    event.preventDefault()
-    setFeedback(null)
-    try {
-      await updateMutation.mutateAsync({
-        userId: member.userId,
-        payload: {
-          minecraftUsername: inlineMcUsername.trim(),
-          minecraftId: inlineMcUuid.trim() || undefined,
-        },
-      })
-      setLinkingMemberId(null)
-      setInlineMcUsername('')
-      setInlineMcUuid('')
-      setFeedback({
-        kind: 'success',
-        message: `Linked Minecraft player to ${member.discordUsername}.`,
-      })
-    } catch (error) {
-      setFeedback({
-        kind: 'error',
-        message:
-          error instanceof ApiError
-            ? error.message
-            : 'Unable to link Minecraft player.',
-      })
-    }
-  }
-
-  async function handleQuickRoleChange(member: AuthUser, nextRole: UserRole) {
-    setFeedback(null)
-    try {
-      await updateMutation.mutateAsync({
-        userId: member.userId,
-        payload: { role: nextRole },
-      })
-      setFeedback({
-        kind: 'success',
-        message: `Updated ${member.discordUsername} to ${roleLabels[nextRole]}.`,
-      })
-    } catch (error) {
-      setFeedback({
-        kind: 'error',
-        message:
-          error instanceof ApiError
-            ? error.message
-            : 'Unable to update member role.',
-      })
-    }
-  }
-
-  async function handlePlayerAssignment(
-    member: AuthUser,
-    nextPlayerId: string,
-  ) {
-    setFeedback(null)
-    try {
-      await updateMutation.mutateAsync({
-        userId: member.userId,
-        payload:
-          nextPlayerId === ''
-            ? { unlinkPlayer: true }
-            : { playerId: nextPlayerId },
-      })
-      setFeedback({
-        kind: 'success',
-        message:
-          nextPlayerId === ''
-            ? `Unlinked Minecraft player from ${member.discordUsername}.`
-            : `Linked Minecraft player to ${member.discordUsername}.`,
-      })
-    } catch (error) {
-      setFeedback({
-        kind: 'error',
-        message:
-          error instanceof ApiError
-            ? error.message
-            : 'Unable to update Minecraft player link.',
-      })
-    }
-  }
-
+function ApplicantStatusCard({
+  application,
+  isPending,
+  isError,
+  onOpenJoin,
+  onRequestWithdraw,
+}: {
+  application: AccountApplication | null
+  isPending: boolean
+  isError: boolean
+  onOpenJoin: () => void
+  onRequestWithdraw: (application: AccountApplication) => void
+}) {
   return (
     <section
-      className="account-card admin-members-card"
-      aria-labelledby="admin-members-heading"
+      className="account-card"
+      aria-labelledby="application-status-heading"
     >
       <div className="account-section-header">
         <div>
-          <p className="eyebrow">Admin tools</p>
-          <h2 id="admin-members-heading">Members &amp; Minecraft links</h2>
+          <p className="eyebrow">Whitelist status</p>
+          <h2 id="application-status-heading">Your application</h2>
         </div>
-      </div>
-      <p className="account-subtext">
-        Add new server members by Discord ID below (existing accounts are edited
-        directly in the member list). New Minecraft usernames resolve their UUID
-        automatically via Mojang (with an optional manual UUID override).
-      </p>
-
-      {feedback ? (
-        <p
-          className={
-            feedback.kind === 'error' ? 'form-error' : 'form-success-note'
-          }
-          role={feedback.kind === 'error' ? 'alert' : 'status'}
-        >
-          {feedback.message}
-        </p>
-      ) : null}
-
-      <form
-        className="editor-form admin-provision-form"
-        onSubmit={(e) => void handleProvisionSubmit(e)}
-      >
-        <div className="editor-field-grid">
-          <label className="editor-field">
-            <span>Discord user ID</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              required
-              placeholder="e.g. 123456789012345678"
-              value={discordId}
-              onChange={(e) => setDiscordId(e.target.value)}
-            />
-          </label>
-          <label className="editor-field">
-            <span>Role</span>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-            >
-              <option value="member">Member</option>
-              <option value="admin">Admin</option>
-              <option value="applicant">Applicant</option>
-            </select>
-          </label>
-          <label className="editor-field">
-            <span>Discord handle (optional)</span>
-            <input
-              type="text"
-              placeholder="Refreshed on first login"
-              value={discordUsername}
-              onChange={(e) => setDiscordUsername(e.target.value)}
-            />
-          </label>
-          <label className="editor-field">
-            <span>Minecraft player link</span>
-            <select
-              value={linkMode}
-              onChange={(e) =>
-                setLinkMode(e.target.value as 'existing' | 'new' | 'none')
-              }
-            >
-              <option value="existing">Link existing player</option>
-              <option value="new">Look up / create player by username</option>
-              <option value="none">Leave unlinked for now</option>
-            </select>
-          </label>
-        </div>
-
-        {linkMode === 'existing' ? (
-          <label className="editor-field">
-            <span>Existing player</span>
-            <select
-              value={selectedPlayerId}
-              onChange={(e) => setSelectedPlayerId(e.target.value)}
-            >
-              <option value="">Select a player...</option>
-              {players.map((p: AdminPlayerOption) => (
-                <option key={p.playerId} value={p.playerId}>
-                  {p.username}
-                  {p.linkedUserId ? ' (already linked)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-
-        {linkMode === 'new' ? (
-          <div className="editor-field-grid">
-            <label className="editor-field">
-              <span>Minecraft Java username</span>
-              <input
-                type="text"
-                required
-                placeholder="e.g. Spizl"
-                value={minecraftUsername}
-                onChange={(e) => setMinecraftUsername(e.target.value)}
-              />
-            </label>
-            <label className="editor-field">
-              <span>Manual Minecraft UUID (optional)</span>
-              <input
-                type="text"
-                placeholder="Auto-resolved via Mojang if blank"
-                value={minecraftId}
-                onChange={(e) => setMinecraftId(e.target.value)}
-              />
-            </label>
-          </div>
-        ) : null}
-
-        <div className="editor-actions">
-          <button
-            className="primary-button"
-            type="submit"
-            disabled={createMutation.isPending}
+        {application ? (
+          <span
+            className="application-status-badge"
+            data-status={application.status}
           >
-            {createMutation.isPending ? 'Adding member...' : 'Add new member'}
-          </button>
-        </div>
-      </form>
+            {applicationStatusLabels[application.status]}
+          </span>
+        ) : null}
+      </div>
 
-      {adminQuery.isPending ? (
-        <p className="account-subtext">Loading community accounts...</p>
-      ) : adminQuery.isError ? (
+      {isPending ? (
+        <p className="account-subtext">Loading your application status...</p>
+      ) : isError ? (
         <p className="form-error" role="alert">
-          Unable to load member accounts.
+          Unable to load your application status right now.
         </p>
+      ) : !application ? (
+        <div className="applicant-status-body">
+          <p className="account-subtext">
+            You do not have an active whitelist application yet. Submit your
+            Minecraft Java username and a short introduction to request access.
+          </p>
+          <div>
+            <button
+              className="primary-button"
+              type="button"
+              onClick={onOpenJoin}
+            >
+              Submit application
+            </button>
+          </div>
+        </div>
       ) : (
-        <div className="admin-members-list">
-          {members.map((member) => {
-            const availablePlayers = players.filter(
-              (p) => !p.linkedUserId || p.linkedUserId === member.userId,
-            )
-            const isSelf = member.userId === currentUser.userId
+        <div className="applicant-status-body">
+          <div className="applicant-status-summary">
+            {application.minecraftUuid ? (
+              <PlayerHead uuid={application.minecraftUuid} />
+            ) : null}
+            <div>
+              <strong>{application.minecraftUsername}</strong>
+              <p className="account-subtext">
+                Submitted {formatStoryDate(application.createdAt)}
+                {application.reviewedAt
+                  ? ` · Reviewed ${formatStoryDate(application.reviewedAt)}`
+                  : ''}
+              </p>
+            </div>
+          </div>
 
-            return (
-              <div className="admin-member-row" key={member.userId}>
-                <div className="admin-member-info">
-                  <strong>
-                    {member.discordGlobalName ?? member.discordUsername}
-                    {isSelf ? ' (You)' : ''}
-                  </strong>
-                  <span className="account-subtext">
-                    @{member.discordUsername} · ID {member.discordId}
-                  </span>
-                </div>
+          <p className="admin-application-intro">{application.introduction}</p>
 
-                <div className="admin-member-controls">
-                  <label className="admin-inline-control">
-                    <span>Role</span>
-                    <select
-                      aria-label={`Role for ${member.discordUsername}`}
-                      value={member.role}
-                      disabled={updateMutation.isPending}
-                      onChange={(e) =>
-                        void handleQuickRoleChange(
-                          member,
-                          e.target.value as UserRole,
-                        )
-                      }
-                    >
-                      <option value="admin">Admin</option>
-                      <option value="member" disabled={isSelf}>
-                        Member
-                      </option>
-                      <option value="applicant" disabled={isSelf}>
-                        Applicant
-                      </option>
-                    </select>
-                  </label>
-
-                  <label className="admin-inline-control">
-                    <span>Player</span>
-                    <select
-                      aria-label={`Minecraft player for ${member.discordUsername}`}
-                      value={member.player?.playerId ?? ''}
-                      disabled={updateMutation.isPending}
-                      onChange={(e) =>
-                        void handlePlayerAssignment(member, e.target.value)
-                      }
-                    >
-                      <option value="">Unlinked</option>
-                      {availablePlayers.map((p) => (
-                        <option key={p.playerId} value={p.playerId}>
-                          {p.username}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <button
-                    className="secondary-button"
-                    type="button"
-                    onClick={() => {
-                      if (linkingMemberId === member.userId) {
-                        setLinkingMemberId(null)
-                      } else {
-                        setLinkingMemberId(member.userId)
-                        setInlineMcUsername('')
-                        setInlineMcUuid('')
-                      }
-                    }}
-                  >
-                    {linkingMemberId === member.userId
-                      ? 'Close lookup'
-                      : 'Link by username'}
-                  </button>
-                </div>
-
-                {linkingMemberId === member.userId ? (
-                  <form
-                    className="editor-form admin-inline-lookup"
-                    onSubmit={(e) => void handleInlineMinecraftLink(member, e)}
-                  >
-                    <div className="editor-field-grid">
-                      <label className="editor-field">
-                        <span>Minecraft Java username</span>
-                        <input
-                          type="text"
-                          required
-                          placeholder="e.g. Spizl"
-                          value={inlineMcUsername}
-                          onChange={(e) => setInlineMcUsername(e.target.value)}
-                        />
-                      </label>
-                      <label className="editor-field">
-                        <span>Manual UUID (optional)</span>
-                        <input
-                          type="text"
-                          placeholder="Auto-resolved via Mojang if blank"
-                          value={inlineMcUuid}
-                          onChange={(e) => setInlineMcUuid(e.target.value)}
-                        />
-                      </label>
-                    </div>
-                    <div className="editor-actions">
-                      <button
-                        className="primary-button"
-                        type="submit"
-                        disabled={updateMutation.isPending}
-                      >
-                        {updateMutation.isPending
-                          ? 'Linking...'
-                          : 'Look up & link player'}
-                      </button>
-                    </div>
-                  </form>
-                ) : null}
+          {application.status === 'pending' ? (
+            <>
+              <p className="account-subtext">
+                An admin reviews whitelist requests manually. Once approved,
+                your account will automatically upgrade to Member and link your
+                Minecraft profile.
+              </p>
+              <div className="account-row-actions">
+                <button
+                  className="secondary-button"
+                  type="button"
+                  onClick={() => onRequestWithdraw(application)}
+                >
+                  Withdraw application
+                </button>
               </div>
-            )
-          })}
+            </>
+          ) : application.status === 'denied' ? (
+            <>
+              {application.decisionReason ? (
+                <div className="application-decision-reason" role="note">
+                  <strong>Reason:</strong> {application.decisionReason}
+                </div>
+              ) : null}
+              <p className="account-subtext">
+                Your previous application was not approved. You can submit an
+                updated application whenever you are ready.
+              </p>
+              <div className="account-row-actions">
+                <button
+                  className="primary-button"
+                  type="button"
+                  onClick={onOpenJoin}
+                >
+                  Apply again
+                </button>
+              </div>
+            </>
+          ) : application.status === 'withdrawn' ? (
+            <>
+              <p className="account-subtext">
+                You withdrew this application. Submit a new one whenever you are
+                ready.
+              </p>
+              <div className="account-row-actions">
+                <button
+                  className="primary-button"
+                  type="button"
+                  onClick={onOpenJoin}
+                >
+                  Submit a new application
+                </button>
+              </div>
+            </>
+          ) : (
+            <p className="account-subtext">
+              Your application was approved! Refresh the page if your member
+              tools have not appeared yet.
+            </p>
+          )}
         </div>
       )}
     </section>

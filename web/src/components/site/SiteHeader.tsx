@@ -2,6 +2,7 @@ import brandLogo from '../../assets/branding/goon-squad-logo.webp'
 import { useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useAccessPreview } from '../../features/access/accessContext'
+import { useAdminApplications } from '../../features/applications/useApplications'
 import { useAuth } from '../../features/auth/authContext'
 import { PlayerHead } from '../../features/server-status/PlayerHead'
 import { ThemeToggle } from '../../features/theme/ThemeToggle'
@@ -14,6 +15,23 @@ const navigation = [
   { label: 'Events', to: '/events', end: false },
   { label: 'Screenshots', to: '/screenshots', end: false },
 ]
+
+function AdminNavLink({ onClick }: { onClick: () => void }) {
+  const pendingQuery = useAdminApplications('pending', true)
+  const pendingCount = pendingQuery.data?.pendingCount ?? 0
+
+  return (
+    <NavLink className="nav-admin-link" to="/admin" onClick={onClick}>
+      <span>Admin</span>
+      {pendingCount > 0 ? (
+        <span className="nav-badge">
+          {pendingCount}
+          <span className="sr-only"> pending applications</span>
+        </span>
+      ) : null}
+    </NavLink>
+  )
+}
 
 export function SiteHeader() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
@@ -88,16 +106,23 @@ export function SiteHeader() {
               {item.label}
             </NavLink>
           ))}
-          <button
-            className="nav-join"
-            type="button"
-            onClick={() => {
-              closeMenu()
-              openJoinPreview()
-            }}
-          >
-            Join
-          </button>
+          {user?.role === 'admin' ? <AdminNavLink onClick={closeMenu} /> : null}
+          {!user ? (
+            <button
+              className="nav-join"
+              type="button"
+              onClick={() => {
+                closeMenu()
+                openJoinPreview()
+              }}
+            >
+              Join
+            </button>
+          ) : user.role === 'applicant' ? (
+            <NavLink className="nav-join" to="/account" onClick={closeMenu}>
+              Application status
+            </NavLink>
+          ) : null}
         </nav>
 
         <div className="header-actions">

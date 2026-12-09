@@ -8,6 +8,22 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Application struct {
+	ApplicationID     pgtype.UUID        `json:"application_id"`
+	UserID            pgtype.UUID        `json:"user_id"`
+	MinecraftUsername string             `json:"minecraft_username"`
+	MinecraftUuid     pgtype.UUID        `json:"minecraft_uuid"`
+	Introduction      string             `json:"introduction"`
+	RulesAcceptedAt   pgtype.Timestamptz `json:"rules_accepted_at"`
+	Status            string             `json:"status"`
+	DecisionReason    pgtype.Text        `json:"decision_reason"`
+	AdminNote         pgtype.Text        `json:"admin_note"`
+	ReviewedBy        pgtype.UUID        `json:"reviewed_by"`
+	ReviewedAt        pgtype.Timestamptz `json:"reviewed_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
 type BotNotification struct {
 	NotificationID pgtype.UUID        `json:"notification_id"`
 	Kind           string             `json:"kind"`
