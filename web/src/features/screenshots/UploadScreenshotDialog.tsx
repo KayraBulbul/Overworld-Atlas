@@ -210,12 +210,6 @@ export function UploadScreenshotDialog({
         automatically optimized to WebP before upload.
       </p>
 
-      {errorMessage ? (
-        <p className="form-error" role="alert">
-          {errorMessage}
-        </p>
-      ) : null}
-
       <form
         className="editor-form"
         onSubmit={(e) => void handleSubmit(e)}
@@ -366,6 +360,12 @@ export function UploadScreenshotDialog({
             />
           </label>
         </div>
+
+        {errorMessage ? (
+          <p className="form-error" role="alert">
+            {errorMessage}
+          </p>
+        ) : null}
 
         <div className="confirm-dialog-actions">
           <button

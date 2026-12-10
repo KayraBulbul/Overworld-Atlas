@@ -252,12 +252,6 @@ export function ScreenshotLightbox({
                   <p className="eyebrow">Edit screenshot</p>
                   <h2 id="screenshot-lightbox-title">Update details</h2>
 
-                  {formError ? (
-                    <p className="form-error" role="alert">
-                      {formError}
-                    </p>
-                  ) : null}
-
                   <label className="editor-field">
                     <span>Title</span>
                     <input
@@ -336,6 +330,12 @@ export function ScreenshotLightbox({
                       />
                     </label>
                   </div>
+
+                  {formError ? (
+                    <p className="form-error" role="alert">
+                      {formError}
+                    </p>
+                  ) : null}
 
                   <div className="confirm-dialog-actions">
                     <button
