@@ -67,14 +67,45 @@ const upcomingEventFixture = {
   hasNext: false,
 }
 
+const screenshotsFixture = {
+  screenshots: [
+    {
+      id: '90000000-0000-0000-0000-000000000001',
+      title: 'First light over Goon Mountain',
+      caption: 'Morning mist over the valley',
+      imageUrl: 'https://media.example.com/screenshots/orig/1.png',
+      thumbUrl: 'https://media.example.com/screenshots/thumb/1.webp',
+      width: 1920,
+      height: 1080,
+      takenAt: '2026-07-26T00:00:00Z',
+      createdAt: '2026-07-26T00:00:00Z',
+      dimension: 'overworld',
+      coordinates: { x: -1129, y: 119, z: 1030 },
+      uploader: {
+        minecraftId: '00000000-0000-0000-0000-000000000010',
+        username: 'StoneLark',
+      },
+      canManage: false,
+    },
+  ],
+  page: 1,
+  pageSize: 4,
+  totalItems: 1,
+  totalPages: 1,
+  hasPrevious: false,
+  hasNext: false,
+}
+
 function mockHomeApi({
   statusPayload = onlineStatusPayload,
   storiesPayload = storiesFixture,
   eventsPayload = upcomingEventFixture,
+  screenshotsPayload = screenshotsFixture,
 }: {
   statusPayload?: unknown
   storiesPayload?: unknown
   eventsPayload?: unknown
+  screenshotsPayload?: unknown
 } = {}) {
   const fetchMock = vi.fn().mockImplementation((input: string) => {
     if (input.includes('/server/status')) {
@@ -93,6 +124,12 @@ function mockHomeApi({
       return Promise.resolve({
         ok: true,
         json: () => Promise.resolve(eventsPayload),
+      })
+    }
+    if (input.includes('/screenshots')) {
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(screenshotsPayload),
       })
     }
     return Promise.resolve({
@@ -174,6 +211,19 @@ describe('HomePage', () => {
     expect(
       screen.getByRole('link', { name: /open the gallery/i }),
     ).toHaveAttribute('href', '/screenshots')
+    expect(
+      await screen.findByRole('heading', {
+        name: 'First light over Goon Mountain',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen
+        .getByRole('heading', { name: 'First light over Goon Mountain' })
+        .closest('a'),
+    ).toHaveAttribute(
+      'href',
+      '/screenshots?view=90000000-0000-0000-0000-000000000001',
+    )
     expect(screen.getByRole('button', { name: 'Request Access' })).toBeEnabled()
 
     const storiesSection = screen
@@ -211,6 +261,15 @@ describe('HomePage', () => {
         hasPrevious: false,
         hasNext: false,
       },
+      screenshotsPayload: {
+        screenshots: [],
+        page: 1,
+        pageSize: 4,
+        totalItems: 0,
+        totalPages: 0,
+        hasPrevious: false,
+        hasNext: false,
+      },
     })
 
     renderWithQueryClient(
@@ -226,6 +285,9 @@ describe('HomePage', () => {
     ).toBeInTheDocument()
     expect(
       await screen.findByRole('heading', { name: 'No upcoming events' }),
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByText('No screenshots have been shared yet.'),
     ).toBeInTheDocument()
   })
 

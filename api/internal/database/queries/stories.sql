@@ -6,6 +6,10 @@ SELECT
   s.body,
   s.published_at,
   s.updated_at,
+  s.cover_object_key,
+  s.cover_thumb_key,
+  s.cover_width,
+  s.cover_height,
   p.minecraft_id,
   p.username
 FROM stories AS s
@@ -26,6 +30,10 @@ SELECT
   s.published_at,
   s.created_at,
   s.updated_at,
+  s.cover_object_key,
+  s.cover_thumb_key,
+  s.cover_width,
+  s.cover_height,
   p.minecraft_id,
   p.username
 FROM stories AS s
@@ -33,12 +41,37 @@ JOIN players AS p
   ON s.author_id = p.player_id
 WHERE s.slug = $1;
 
+-- name: GetStoryByIDForUpdate :one
+SELECT
+  story_id,
+  author_id,
+  slug,
+  title,
+  excerpt,
+  excerpt_is_auto,
+  body,
+  is_published,
+  published_at,
+  created_at,
+  updated_at,
+  cover_object_key,
+  cover_thumb_key,
+  cover_width,
+  cover_height
+FROM stories
+WHERE story_id = $1
+FOR UPDATE;
+
 -- name: GetPageOfStories :many
 SELECT
   s.slug,
   s.title,
   s.excerpt,
   s.published_at,
+  s.cover_object_key,
+  s.cover_thumb_key,
+  s.cover_width,
+  s.cover_height,
   p.minecraft_id,
   p.username
 FROM stories AS s
@@ -64,6 +97,10 @@ SELECT
   s.published_at,
   s.created_at,
   s.updated_at,
+  s.cover_object_key,
+  s.cover_thumb_key,
+  s.cover_width,
+  s.cover_height,
   p.minecraft_id,
   p.username
 FROM stories AS s
@@ -91,9 +128,13 @@ INSERT INTO stories (
   created_at,
   updated_at,
   is_published,
-  published_at
+  published_at,
+  cover_object_key,
+  cover_thumb_key,
+  cover_width,
+  cover_height
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 RETURNING
   story_id,
   author_id,
@@ -105,7 +146,11 @@ RETURNING
   created_at,
   updated_at,
   is_published,
-  published_at;
+  published_at,
+  cover_object_key,
+  cover_thumb_key,
+  cover_width,
+  cover_height;
 
 -- name: UpdateStory :one
 UPDATE stories
@@ -116,7 +161,11 @@ SET
   excerpt_is_auto = $5,
   is_published = $6,
   published_at = $7,
-  updated_at = $8
+  updated_at = $8,
+  cover_object_key = $9,
+  cover_thumb_key = $10,
+  cover_width = $11,
+  cover_height = $12
 WHERE story_id = $1
 RETURNING
   story_id,
@@ -129,7 +178,11 @@ RETURNING
   created_at,
   updated_at,
   is_published,
-  published_at;
+  published_at,
+  cover_object_key,
+  cover_thumb_key,
+  cover_width,
+  cover_height;
 
 -- name: DeleteStory :exec
 DELETE FROM stories

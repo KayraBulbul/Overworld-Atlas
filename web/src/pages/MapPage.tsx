@@ -1,3 +1,4 @@
+import { Link, useSearchParams } from 'react-router-dom'
 import { resolveSecureBlueMapUrl } from '../api/blueMap'
 import { BlueMapFrame } from '../components/content/BlueMapFrame'
 import { MapPreview } from '../components/content/MapPreview'
@@ -8,13 +9,35 @@ type MapPageProps = {
   blueMapUrl?: string
 }
 
+function parseIntParam(
+  raw: string | null,
+  min: number,
+  max: number,
+): number | null {
+  if (!raw || !/^-?\d+$/.test(raw.trim())) {
+    return null
+  }
+  const value = Number(raw.trim())
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    return null
+  }
+  return value
+}
+
 export function MapPage({
   blueMapUrl = import.meta.env.VITE_BLUEMAP_URL,
 }: MapPageProps) {
-  const liveMapUrl = resolveSecureBlueMapUrl(
-    blueMapUrl,
-    siteContent.server.blueMapFullHash,
-  )
+  const [searchParams] = useSearchParams()
+  const coordX = parseIntParam(searchParams.get('x'), -30_000_000, 30_000_000)
+  const coordZ = parseIntParam(searchParams.get('z'), -30_000_000, 30_000_000)
+  const coordY = parseIntParam(searchParams.get('y'), -2048, 2048)
+
+  const hasTargetCoords = coordX !== null && coordZ !== null
+  const targetHash = hasTargetCoords
+    ? `#${siteContent.server.blueMapOverworldId}:${coordX}:${coordY ?? 64}:${coordZ}:250:0:0:0:0:perspective`
+    : siteContent.server.blueMapFullHash
+
+  const liveMapUrl = resolveSecureBlueMapUrl(blueMapUrl, targetHash)
 
   return (
     <>
@@ -31,14 +54,21 @@ export function MapPage({
             {liveMapUrl ? 'Interactive world map' : 'Known landmarks'}
           </h2>
           {liveMapUrl ? (
-            <a
-              className="section-link"
-              href={liveMapUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Open full map <span aria-hidden="true">-&gt;</span>
-            </a>
+            <div className="map-page-actions">
+              {hasTargetCoords ? (
+                <Link className="secondary-button" to="/map">
+                  Reset view
+                </Link>
+              ) : null}
+              <a
+                className="section-link"
+                href={liveMapUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open full map <span aria-hidden="true">-&gt;</span>
+              </a>
+            </div>
           ) : (
             <p>
               Secure integration pending
@@ -46,6 +76,17 @@ export function MapPage({
             </p>
           )}
         </div>
+
+        {hasTargetCoords ? (
+          <p className="map-coordinate-banner" role="status">
+            Focused on Overworld coordinates{' '}
+            <strong>
+              {coordY !== null
+                ? `${coordX}, ${coordY}, ${coordZ}`
+                : `${coordX}, ${coordZ}`}
+            </strong>
+          </p>
+        ) : null}
 
         {liveMapUrl ? (
           <div className="map-window">
@@ -55,7 +96,7 @@ export function MapPage({
                 Live BlueMap
               </span>
             </div>
-            <BlueMapFrame src={liveMapUrl} />
+            <BlueMapFrame key={liveMapUrl} src={liveMapUrl} />
           </div>
         ) : (
           <MapPreview

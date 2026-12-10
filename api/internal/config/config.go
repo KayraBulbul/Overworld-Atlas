@@ -41,10 +41,23 @@ type Config struct {
 	SessionTTL            time.Duration
 	CookieSecure          bool
 	InternalAPIToken      string
+	R2Endpoint            string
+	R2Bucket              string
+	R2AccessKeyID         string
+	R2SecretAccessKey     string
+	R2PublicBaseURL       string
 }
 
 func (c Config) DiscordOAuthEnabled() bool {
 	return c.DiscordClientID != "" && c.DiscordClientSecret != "" && c.DiscordRedirectURI != ""
+}
+
+func (c Config) R2Enabled() bool {
+	return c.R2Endpoint != "" &&
+		c.R2Bucket != "" &&
+		c.R2AccessKeyID != "" &&
+		c.R2SecretAccessKey != "" &&
+		c.R2PublicBaseURL != ""
 }
 
 func envOrDefault(key, fallback string) string {
@@ -176,6 +189,35 @@ func Load() (Config, error) {
 		return Config{}, errors.New("INTERNAL_API_TOKEN must be at least 16 characters when set")
 	}
 
+	r2Endpoint := strings.TrimSpace(os.Getenv("R2_ENDPOINT"))
+	r2Bucket := strings.TrimSpace(os.Getenv("R2_BUCKET"))
+	r2AccessKeyID := strings.TrimSpace(os.Getenv("R2_ACCESS_KEY_ID"))
+	r2SecretAccessKey := strings.TrimSpace(os.Getenv("R2_SECRET_ACCESS_KEY"))
+	r2PublicBaseURL := strings.TrimSpace(os.Getenv("R2_PUBLIC_BASE_URL"))
+
+	r2SetCount := 0
+	for _, val := range []string{r2Endpoint, r2Bucket, r2AccessKeyID, r2SecretAccessKey, r2PublicBaseURL} {
+		if val != "" {
+			r2SetCount++
+		}
+	}
+	if r2SetCount > 0 && r2SetCount < 5 {
+		return Config{}, errors.New("R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_PUBLIC_BASE_URL must all be set together")
+	}
+	if r2SetCount == 5 {
+		r2Endpoint, err = parseHTTPURL("R2_ENDPOINT", r2Endpoint)
+		if err != nil {
+			return Config{}, err
+		}
+		r2PublicBaseURL, err = parseHTTPURL("R2_PUBLIC_BASE_URL", r2PublicBaseURL)
+		if err != nil {
+			return Config{}, err
+		}
+		if cookieSecure && !strings.HasPrefix(r2PublicBaseURL, "https://") {
+			return Config{}, errors.New("R2_PUBLIC_BASE_URL must use https:// when COOKIE_SECURE is enabled")
+		}
+	}
+
 	cfg := Config{
 		APIAddress:            envOrDefault("API_ADDR", defaultAPIAddress),
 		DatabaseURL:           strings.TrimSpace(os.Getenv("DATABASE_URL")),
@@ -194,6 +236,11 @@ func Load() (Config, error) {
 		SessionTTL:            sessionTTL,
 		CookieSecure:          cookieSecure,
 		InternalAPIToken:      internalAPIToken,
+		R2Endpoint:            r2Endpoint,
+		R2Bucket:              r2Bucket,
+		R2AccessKeyID:         r2AccessKeyID,
+		R2SecretAccessKey:     r2SecretAccessKey,
+		R2PublicBaseURL:       r2PublicBaseURL,
 	}
 
 	var missing []string

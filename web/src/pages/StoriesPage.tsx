@@ -228,6 +228,7 @@ export function StoriesPage() {
                 return (
                   <article
                     className="story-archive-entry"
+                    data-has-cover={Boolean(story.coverImage)}
                     data-testid="story-archive-entry"
                     key={story.slug}
                   >
@@ -265,6 +266,26 @@ export function StoriesPage() {
                         Read story <span aria-hidden="true">-&gt;</span>
                       </Link>
                     </div>
+                    {story.coverImage ? (
+                      <Link
+                        className="story-archive-cover"
+                        to={`/stories/${encodeURIComponent(story.slug)}`}
+                        tabIndex={-1}
+                        aria-hidden="true"
+                        onMouseEnter={() =>
+                          prefetchStory(queryClient, story.slug)
+                        }
+                      >
+                        <img
+                          src={story.coverImage.thumbUrl}
+                          width={story.coverImage.width}
+                          height={story.coverImage.height}
+                          loading="lazy"
+                          decoding="async"
+                          alt=""
+                        />
+                      </Link>
+                    ) : null}
                     <div className="story-archive-author">
                       <PlayerHead
                         uuid={story.author.minecraftId}

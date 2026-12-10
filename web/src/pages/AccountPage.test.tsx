@@ -93,6 +93,14 @@ describe('AccountPage', () => {
           }),
         )
       }
+      if (url.endsWith('/account/screenshots')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ screenshots: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+      }
       if (url.includes('/admin/applications')) {
         return Promise.resolve(
           new Response(JSON.stringify({ applications: [], pendingCount: 3 }), {

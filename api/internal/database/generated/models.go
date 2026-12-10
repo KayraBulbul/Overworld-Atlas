@@ -47,12 +47,48 @@ type Event struct {
 	PublishedAt pgtype.Timestamptz `json:"published_at"`
 }
 
+type PendingUpload struct {
+	UploadID         pgtype.UUID        `json:"upload_id"`
+	UserID           pgtype.UUID        `json:"user_id"`
+	Purpose          string             `json:"purpose"`
+	ObjectKey        string             `json:"object_key"`
+	ThumbKey         string             `json:"thumb_key"`
+	ContentType      string             `json:"content_type"`
+	ThumbContentType string             `json:"thumb_content_type"`
+	SizeBytes        int64              `json:"size_bytes"`
+	ThumbSizeBytes   int64              `json:"thumb_size_bytes"`
+	Width            int32              `json:"width"`
+	Height           int32              `json:"height"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
+}
+
 type Player struct {
 	PlayerID    pgtype.UUID        `json:"player_id"`
 	MinecraftID pgtype.UUID        `json:"minecraft_id"`
 	Username    string             `json:"username"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type Screenshot struct {
+	ScreenshotID pgtype.UUID        `json:"screenshot_id"`
+	UploaderID   pgtype.UUID        `json:"uploader_id"`
+	Title        string             `json:"title"`
+	Caption      string             `json:"caption"`
+	ObjectKey    string             `json:"object_key"`
+	ThumbKey     string             `json:"thumb_key"`
+	ContentType  string             `json:"content_type"`
+	SizeBytes    int64              `json:"size_bytes"`
+	Width        int32              `json:"width"`
+	Height       int32              `json:"height"`
+	TakenAt      pgtype.Timestamptz `json:"taken_at"`
+	Dimension    pgtype.Text        `json:"dimension"`
+	CoordX       pgtype.Int4        `json:"coord_x"`
+	CoordY       pgtype.Int4        `json:"coord_y"`
+	CoordZ       pgtype.Int4        `json:"coord_z"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Session struct {
@@ -65,17 +101,21 @@ type Session struct {
 }
 
 type Story struct {
-	StoryID       pgtype.UUID        `json:"story_id"`
-	AuthorID      pgtype.UUID        `json:"author_id"`
-	Title         string             `json:"title"`
-	Body          string             `json:"body"`
-	Excerpt       string             `json:"excerpt"`
-	Slug          string             `json:"slug"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	IsPublished   bool               `json:"is_published"`
-	PublishedAt   pgtype.Timestamptz `json:"published_at"`
-	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
+	StoryID        pgtype.UUID        `json:"story_id"`
+	AuthorID       pgtype.UUID        `json:"author_id"`
+	Title          string             `json:"title"`
+	Body           string             `json:"body"`
+	Excerpt        string             `json:"excerpt"`
+	Slug           string             `json:"slug"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	IsPublished    bool               `json:"is_published"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+	ExcerptIsAuto  bool               `json:"excerpt_is_auto"`
+	CoverObjectKey pgtype.Text        `json:"cover_object_key"`
+	CoverThumbKey  pgtype.Text        `json:"cover_thumb_key"`
+	CoverWidth     pgtype.Int4        `json:"cover_width"`
+	CoverHeight    pgtype.Int4        `json:"cover_height"`
 }
 
 type User struct {

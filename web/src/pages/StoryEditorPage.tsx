@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { ConfirmDialog } from '../components/content/ConfirmDialog'
@@ -13,6 +13,16 @@ import {
   useStory,
   useUpdateStory,
 } from '../features/stories/useStories'
+import {
+  AUTO_COMPRESS_THRESHOLD_BYTES,
+  formatFileSize,
+  validateSelectedImageFile,
+} from '../features/uploads/imageProcessing'
+import {
+  isReusableUpload,
+  uploadImageToR2,
+  type UploadStage,
+} from '../features/uploads/uploadsApi'
 
 export function StoryEditorPage() {
   const { slug = '' } = useParams()
@@ -124,10 +134,59 @@ function StoryEditorForm({ existing }: { existing?: StoryDetail }) {
     existing?.excerptIsAuto ? '' : (existing?.excerpt ?? ''),
   )
   const [body, setBody] = useState(existing?.body ?? '')
+  const [coverFile, setCoverFile] = useState<File | null>(null)
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null)
+  const [removeCover, setRemoveCover] = useState(false)
+  const [uploadStage, setUploadStage] = useState<UploadStage | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  const coverInputRef = useRef<HTMLInputElement>(null)
+  const cachedCoverUploadRef = useRef<{
+    file: File
+    uploadId: string
+    expiresAt: string
+  } | null>(null)
 
-  const isSaving = createMutation.isPending || updateMutation.isPending
+  useEffect(() => {
+    if (!coverFile) {
+      setCoverPreviewUrl(null)
+      return
+    }
+    const url = URL.createObjectURL(coverFile)
+    setCoverPreviewUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [coverFile])
+
+  const existingCover = !removeCover ? (existing?.coverImage ?? null) : null
+  const activeCoverSrc = coverPreviewUrl ?? existingCover?.thumbUrl ?? null
+  const isSaving =
+    uploadStage !== null || createMutation.isPending || updateMutation.isPending
+
+  function handleCoverSelect(file: File | null) {
+    setErrorMessage(null)
+    if (!file) {
+      return
+    }
+    const err = validateSelectedImageFile(file)
+    if (err) {
+      setErrorMessage(err)
+      return
+    }
+    cachedCoverUploadRef.current = null
+    setCoverFile(file)
+    setRemoveCover(false)
+  }
+
+  function handleCoverClear() {
+    cachedCoverUploadRef.current = null
+    setCoverFile(null)
+    if (existing?.coverImage) {
+      setRemoveCover(true)
+    }
+    if (coverInputRef.current) {
+      coverInputRef.current.value = ''
+    }
+  }
 
   async function save(isPublished: boolean) {
     setErrorMessage(null)
@@ -143,23 +202,59 @@ function StoryEditorForm({ existing }: { existing?: StoryDetail }) {
       return
     }
 
-    const payload = {
-      title: trimmedTitle,
-      excerpt: excerpt.trim() || undefined,
-      body: trimmedBody,
-      isPublished,
-    }
-
     try {
+      let coverUploadId: string | undefined
+      if (coverFile) {
+        if (isReusableUpload(cachedCoverUploadRef.current, coverFile)) {
+          coverUploadId = cachedCoverUploadRef.current!.uploadId
+        } else {
+          const uploaded = await uploadImageToR2(
+            'story_cover',
+            coverFile,
+            (stage) => setUploadStage(stage),
+          )
+          coverUploadId = uploaded.uploadId
+          cachedCoverUploadRef.current = {
+            file: coverFile,
+            uploadId: uploaded.uploadId,
+            expiresAt: uploaded.expiresAt,
+          }
+        }
+      }
+      setUploadStage(null)
+
+      const payload = {
+        title: trimmedTitle,
+        excerpt: excerpt.trim() || undefined,
+        body: trimmedBody,
+        isPublished,
+        coverUploadId,
+        removeCover: !coverUploadId && removeCover ? true : undefined,
+      }
+
       const saved = isEditing
         ? await updateMutation.mutateAsync(payload)
         : await createMutation.mutateAsync(payload)
+      cachedCoverUploadRef.current = null
       void navigate(`/stories/${encodeURIComponent(saved.slug)}`)
     } catch (error) {
+      setUploadStage(null)
+      if (
+        error instanceof ApiError &&
+        (error.code === 'invalid_upload' ||
+          error.code === 'upload_expired' ||
+          error.code === 'upload_already_used' ||
+          error.code === 'upload_not_found' ||
+          error.code === 'invalid_image_content')
+      ) {
+        cachedCoverUploadRef.current = null
+      }
       setErrorMessage(
         error instanceof ApiError
           ? error.message
-          : 'Unable to save this story right now.',
+          : error instanceof Error
+            ? error.message
+            : 'Unable to save this story right now.',
       )
     }
   }
@@ -234,6 +329,67 @@ function StoryEditorForm({ existing }: { existing?: StoryDetail }) {
           />
         </label>
 
+        <div className="editor-field">
+          <span>Cover image (optional)</span>
+          <div className="story-cover-picker">
+            <input
+              ref={coverInputRef}
+              id="story-cover-file-input"
+              className="visually-hidden"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              disabled={isSaving}
+              onChange={(e) => handleCoverSelect(e.target.files?.[0] ?? null)}
+            />
+            {activeCoverSrc ? (
+              <div className="story-cover-preview">
+                <img
+                  className="story-cover-preview-img"
+                  src={activeCoverSrc}
+                  alt="Story cover preview"
+                />
+                <div className="upload-preview-meta">
+                  <span>
+                    {coverFile
+                      ? `${coverFile.name} · ${formatFileSize(coverFile.size)}${
+                          coverFile.size > AUTO_COMPRESS_THRESHOLD_BYTES
+                            ? ' (will optimize to WebP)'
+                            : ''
+                        }`
+                      : 'Current story cover'}
+                  </span>
+                  <div className="story-cover-actions">
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => coverInputRef.current?.click()}
+                    >
+                      Replace cover
+                    </button>
+                    <button
+                      className="danger-button"
+                      type="button"
+                      disabled={isSaving}
+                      onClick={handleCoverClear}
+                    >
+                      Remove cover
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <label
+                className="upload-dropzone-label story-cover-empty-label"
+                htmlFor="story-cover-file-input"
+              >
+                <strong>Add an optional cover image</strong>
+                <span>PNG, JPEG, or WebP · max 10 MB</span>
+              </label>
+            )}
+          </div>
+        </div>
+
         <label className="editor-field">
           <span>Story body</span>
           <textarea
@@ -255,11 +411,13 @@ function StoryEditorForm({ existing }: { existing?: StoryDetail }) {
                 type="submit"
                 disabled={isSaving}
               >
-                {isSaving
-                  ? 'Saving...'
-                  : existing?.isPublished
-                    ? 'Save published changes'
-                    : 'Save draft'}
+                {uploadStage
+                  ? 'Uploading cover...'
+                  : isSaving
+                    ? 'Saving...'
+                    : existing?.isPublished
+                      ? 'Save published changes'
+                      : 'Save draft'}
               </button>
               <button
                 className="secondary-button"
@@ -292,7 +450,11 @@ function StoryEditorForm({ existing }: { existing?: StoryDetail }) {
                 disabled={isSaving}
                 onClick={() => void save(true)}
               >
-                {isSaving ? 'Publishing...' : 'Publish story'}
+                {uploadStage
+                  ? 'Uploading cover...'
+                  : isSaving
+                    ? 'Publishing...'
+                    : 'Publish story'}
               </button>
               <button
                 className="secondary-button"

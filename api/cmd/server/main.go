@@ -22,6 +22,7 @@ import (
 	"github.com/KayraBulbul/Overworld-Atlas/api/internal/middleware"
 	"github.com/KayraBulbul/Overworld-Atlas/api/internal/minecraft"
 	"github.com/KayraBulbul/Overworld-Atlas/api/internal/mojang"
+	"github.com/KayraBulbul/Overworld-Atlas/api/internal/storage"
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
@@ -63,6 +64,7 @@ type routerDeps struct {
 	cookieSecure     bool
 	oauthSecret      string
 	internalAPIToken string
+	store            storage.Store
 }
 
 func newRouter(deps routerDeps) http.Handler {
@@ -87,6 +89,7 @@ func newRouter(deps routerDeps) http.Handler {
 	authHandler.SetTxStarter(deps.txStarter)
 	authHandler.SetNotifier(botNotifier)
 	accountHandler := handlers.NewAccountHandler(deps.dbQueries, deps.txStarter, deps.mojangClient, deps.logger)
+	accountHandler.SetStore(deps.store)
 	adminHandler := handlers.NewAdminHandler(deps.dbQueries, deps.txStarter, deps.mojangClient, deps.logger)
 	applicationsHandler := handlers.NewApplicationsHandler(
 		deps.dbQueries,
@@ -101,10 +104,13 @@ func newRouter(deps routerDeps) http.Handler {
 	storyHandler := handlers.NewStoryHandler(deps.dbQueries, deps.logger)
 	storyHandler.SetTxStarter(deps.txStarter)
 	storyHandler.SetNotifier(botNotifier)
+	storyHandler.SetStore(deps.store)
 	eventsHandler := handlers.NewEventsHandler(deps.dbQueries, deps.logger)
 	eventsHandler.SetTxStarter(deps.txStarter)
 	eventsHandler.SetNotifier(botNotifier)
 	playerHandler := handlers.NewPlayerHandler(deps.dbQueries, deps.logger)
+	uploadsHandler := handlers.NewUploadsHandler(deps.dbQueries, deps.txStarter, deps.store, deps.logger)
+	screenshotsHandler := handlers.NewScreenshotsHandler(deps.dbQueries, deps.txStarter, deps.store, deps.logger)
 
 	r.Use(middleware.RequestLogger(deps.logger))
 	r.Use(chimw.Timeout(12 * time.Second))
@@ -133,11 +139,13 @@ func newRouter(deps routerDeps) http.Handler {
 			r.With(sessionManager.OptionalAuth).Post("/applications/start", applicationsHandler.StartApplicationHandler)
 		})
 
-		// Detail endpoints that optionally expose drafts and editability to their owner/admin
+		// Detail and gallery endpoints that optionally expose drafts or editability to their owner/admin
 		r.Group(func(r chi.Router) {
 			r.Use(sessionManager.OptionalAuth)
 			r.Get("/stories/{slug}", storyHandler.GetStoryBySlugHandler)
 			r.Get("/events/{slug}", eventsHandler.GetEventBySlugHandler)
+			r.Get("/screenshots", screenshotsHandler.GetScreenshotsPageHandler)
+			r.Get("/screenshots/{id}", screenshotsHandler.GetScreenshotByIDHandler)
 		})
 
 		// Authenticated account routes (any signed-in role)
@@ -149,6 +157,7 @@ func newRouter(deps routerDeps) http.Handler {
 			r.Patch("/account/preferences", accountHandler.UpdatePreferencesHandler)
 			r.Get("/account/stories", accountHandler.ListMyStoriesHandler)
 			r.Get("/account/events", accountHandler.ListMyEventsHandler)
+			r.Get("/account/screenshots", accountHandler.ListMyScreenshotsHandler)
 			r.Get("/account/applications", applicationsHandler.ListMyApplicationsHandler)
 			r.Post("/account/applications/{applicationId}/withdraw", applicationsHandler.WithdrawApplicationHandler)
 		})
@@ -178,6 +187,11 @@ func newRouter(deps routerDeps) http.Handler {
 			r.Post("/events", eventsHandler.CreateEventHandler)
 			r.Patch("/events/{slug}", eventsHandler.UpdateEventHandler)
 			r.Delete("/events/{slug}", eventsHandler.DeleteEventHandler)
+
+			r.Post("/uploads/presign", uploadsHandler.PresignUploadHandler)
+			r.Post("/screenshots", screenshotsHandler.CreateScreenshotHandler)
+			r.Patch("/screenshots/{id}", screenshotsHandler.UpdateScreenshotHandler)
+			r.Delete("/screenshots/{id}", screenshotsHandler.DeleteScreenshotHandler)
 		})
 
 		// Admin member, player-link, and application queue routes
@@ -259,6 +273,9 @@ func main() {
 	if !cfg.DiscordOAuthEnabled() {
 		logger.Warn("Discord OAuth is not configured; login endpoints will return 503 until DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, and DISCORD_REDIRECT_URI are set")
 	}
+	if !cfg.R2Enabled() {
+		logger.Warn("Cloudflare R2 storage is not configured; image upload endpoints will return 503 until R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_PUBLIC_BASE_URL are set")
+	}
 
 	startupCtx, cancelStartup := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancelStartup()
@@ -296,6 +313,13 @@ func main() {
 	address := net.JoinHostPort(cfg.MinecraftServerHost, cfg.MinecraftServerPort)
 	discordClient := auth.NewDiscordClient(cfg.DiscordClientID, cfg.DiscordClientSecret, cfg.DiscordRedirectURI, cfg.DiscordAPIBaseURL)
 	mojangClient := mojang.NewClient(cfg.MojangAPIBaseURL)
+	r2Store := storage.NewR2Client(storage.R2Config{
+		Endpoint:        cfg.R2Endpoint,
+		Bucket:          cfg.R2Bucket,
+		AccessKeyID:     cfg.R2AccessKeyID,
+		SecretAccessKey: cfg.R2SecretAccessKey,
+		PublicBaseURL:   cfg.R2PublicBaseURL,
+	})
 
 	router := newRouter(routerDeps{
 		logger:           logger,
@@ -313,6 +337,7 @@ func main() {
 		cookieSecure:     cfg.CookieSecure,
 		oauthSecret:      cfg.DiscordClientSecret,
 		internalAPIToken: cfg.InternalAPIToken,
+		store:            r2Store,
 	})
 
 	server := &http.Server{
@@ -326,6 +351,8 @@ func main() {
 
 	signalCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	handlers.StartPendingUploadSweeper(signalCtx, dbQueries, r2Store, logger, 15*time.Minute)
 
 	shutdownDone := make(chan struct{})
 	go func() {

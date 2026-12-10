@@ -19,6 +19,11 @@ func TestLoadDefaultsAndValidation(t *testing.T) {
 		t.Setenv("SESSION_TTL", "")
 		t.Setenv("COOKIE_SECURE", "")
 		t.Setenv("INTERNAL_API_TOKEN", "")
+		t.Setenv("R2_ENDPOINT", "")
+		t.Setenv("R2_BUCKET", "")
+		t.Setenv("R2_ACCESS_KEY_ID", "")
+		t.Setenv("R2_SECRET_ACCESS_KEY", "")
+		t.Setenv("R2_PUBLIC_BASE_URL", "")
 	}
 
 	t.Run("applies defaults for optional variables", func(t *testing.T) {
@@ -155,6 +160,41 @@ func TestLoadDefaultsAndValidation(t *testing.T) {
 		_, err := Load()
 		if err == nil || !strings.Contains(err.Error(), "MINECRAFT_QUERY_TIMEOUT") {
 			t.Fatalf("Load() error = %v, want duration validation error", err)
+		}
+	})
+
+	t.Run("rejects partial R2 configuration and loads complete R2 config", func(t *testing.T) {
+		clearAuthEnv(t)
+		t.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/db")
+		t.Setenv("MINECRAFT_SERVER_HOST", "mc.example.com")
+		t.Setenv("MINECRAFT_SERVER_PORT", "25565")
+		t.Setenv("R2_ENDPOINT", "https://abc.r2.cloudflarestorage.com")
+
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "R2_ENDPOINT") {
+			t.Fatalf("Load() error = %v, want partial R2 error", err)
+		}
+
+		t.Setenv("R2_BUCKET", "atlas-media")
+		t.Setenv("R2_ACCESS_KEY_ID", "ak")
+		t.Setenv("R2_SECRET_ACCESS_KEY", "sk")
+		t.Setenv("R2_PUBLIC_BASE_URL", "https://media.wemissher.com/")
+
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if !cfg.R2Enabled() {
+			t.Fatalf("R2Enabled = false, want true")
+		}
+		if cfg.R2PublicBaseURL != "https://media.wemissher.com" {
+			t.Fatalf("R2PublicBaseURL = %q", cfg.R2PublicBaseURL)
+		}
+
+		// Rejects non-HTTPS R2_PUBLIC_BASE_URL when COOKIE_SECURE is true.
+		t.Setenv("COOKIE_SECURE", "true")
+		t.Setenv("R2_PUBLIC_BASE_URL", "http://media.wemissher.com")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "https://") {
+			t.Fatalf("Load() error = %v, want https R2_PUBLIC_BASE_URL error", err)
 		}
 	})
 
