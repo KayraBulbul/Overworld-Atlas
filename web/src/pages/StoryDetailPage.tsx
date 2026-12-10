@@ -125,6 +125,19 @@ export function StoryDetailPage() {
             </p>
           ) : null}
 
+          {story.coverImage ? (
+            <figure className="story-detail-cover">
+              <img
+                className="story-detail-cover-img"
+                src={story.coverImage.url}
+                width={story.coverImage.width}
+                height={story.coverImage.height}
+                decoding="async"
+                alt=""
+              />
+            </figure>
+          ) : null}
+
           {story.excerpt ? (
             <p className="detail-excerpt">{story.excerpt}</p>
           ) : null}

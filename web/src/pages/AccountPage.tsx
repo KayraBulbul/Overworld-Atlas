@@ -30,6 +30,10 @@ import {
   useUnlinkMinecraftAccount,
 } from '../features/auth/useAuth'
 import { useDeleteEvent } from '../features/events/useEvents'
+import {
+  useAccountScreenshots,
+  useDeleteScreenshot,
+} from '../features/screenshots/useScreenshots'
 import { PlayerHead } from '../features/server-status/PlayerHead'
 import { useDeleteStory } from '../features/stories/useStories'
 import { useTheme } from '../features/theme/themeContext'
@@ -63,6 +67,7 @@ function describeApplicationNotice(code: string): string | null {
 type PendingDelete =
   | { kind: 'story'; slug: string; title: string }
   | { kind: 'event'; slug: string; title: string }
+  | { kind: 'screenshot'; id: string; title: string }
   | { kind: 'withdraw'; applicationId: string; minecraftUsername: string }
   | null
 
@@ -78,6 +83,7 @@ export function AccountPage() {
   const withdrawMutation = useWithdrawApplication()
   const deleteStoryMutation = useDeleteStory()
   const deleteEventMutation = useDeleteEvent()
+  const deleteScreenshotMutation = useDeleteScreenshot()
   const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null)
   const [linkDialogOpen, setLinkDialogOpen] = useState(false)
   const [linkUsername, setLinkUsername] = useState('')
@@ -107,6 +113,7 @@ export function AccountPage() {
 
   const storiesQuery = useAccountStories(Boolean(isMemberOrAdmin))
   const eventsQuery = useAccountEvents(Boolean(isMemberOrAdmin))
+  const screenshotsQuery = useAccountScreenshots(Boolean(isMemberOrAdmin))
   const applicationsQuery = useAccountApplications(Boolean(isApplicant))
   const adminPendingQuery = useAdminApplications('pending', Boolean(isAdmin))
 
@@ -171,6 +178,8 @@ export function AccountPage() {
         await deleteStoryMutation.mutateAsync(pendingDelete.slug)
       } else if (pendingDelete.kind === 'event') {
         await deleteEventMutation.mutateAsync(pendingDelete.slug)
+      } else if (pendingDelete.kind === 'screenshot') {
+        await deleteScreenshotMutation.mutateAsync(pendingDelete.id)
       } else {
         await withdrawMutation.mutateAsync(pendingDelete.applicationId)
       }
@@ -594,6 +603,105 @@ export function AccountPage() {
                     </div>
                   )}
                 </section>
+
+                <section
+                  className="account-card"
+                  aria-labelledby="my-screenshots-heading"
+                >
+                  <div className="account-section-header">
+                    <div>
+                      <p className="eyebrow">World gallery</p>
+                      <h2 id="my-screenshots-heading">My screenshots</h2>
+                    </div>
+                    {user.canAuthor ? (
+                      <Link
+                        className="primary-button"
+                        to="/screenshots?upload=1"
+                      >
+                        Upload screenshot
+                      </Link>
+                    ) : null}
+                  </div>
+
+                  {!user.canAuthor ? (
+                    <p className="account-subtext">
+                      Link your Minecraft player profile above to upload
+                      screenshots to the gallery.
+                    </p>
+                  ) : screenshotsQuery.isPending ? (
+                    <p className="account-subtext">
+                      Loading your screenshots...
+                    </p>
+                  ) : screenshotsQuery.isError ? (
+                    <p className="form-error" role="alert">
+                      Unable to load your screenshots right now.
+                    </p>
+                  ) : (screenshotsQuery.data?.screenshots.length ?? 0) === 0 ? (
+                    <p className="account-subtext">
+                      You have not uploaded any screenshots yet.
+                    </p>
+                  ) : (
+                    <div className="account-content-list">
+                      {screenshotsQuery.data?.screenshots.map((shot) => (
+                        <article
+                          className="account-content-row account-screenshot-row"
+                          key={shot.id}
+                        >
+                          <div className="account-screenshot-summary">
+                            <img
+                              className="account-screenshot-thumb"
+                              src={shot.thumbUrl}
+                              width={shot.width}
+                              height={shot.height}
+                              loading="lazy"
+                              decoding="async"
+                              alt={shot.title}
+                            />
+                            <div>
+                              <span className="account-row-date">
+                                {formatStoryDate(shot.takenAt)}
+                              </span>
+                              <h3>
+                                <Link
+                                  className="editorial-heading-link"
+                                  to={`/screenshots?view=${encodeURIComponent(shot.id)}`}
+                                >
+                                  {shot.title}
+                                </Link>
+                              </h3>
+                              {shot.caption ? (
+                                <p className="account-subtext">
+                                  {shot.caption}
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                          <div className="account-row-actions">
+                            <Link
+                              className="secondary-button"
+                              to={`/screenshots?view=${encodeURIComponent(shot.id)}`}
+                            >
+                              View
+                            </Link>
+                            <button
+                              className="danger-button"
+                              type="button"
+                              onClick={() =>
+                                setPendingDelete({
+                                  kind: 'screenshot',
+                                  id: shot.id,
+                                  title: shot.title,
+                                })
+                              }
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </section>
               </>
             ) : null}
           </div>
@@ -674,7 +782,9 @@ export function AccountPage() {
             ? 'Delete story?'
             : pendingDelete?.kind === 'event'
               ? 'Delete event?'
-              : 'Withdraw application?'
+              : pendingDelete?.kind === 'screenshot'
+                ? 'Delete screenshot?'
+                : 'Withdraw application?'
         }
         description={
           pendingDelete?.kind === 'withdraw'
@@ -691,6 +801,7 @@ export function AccountPage() {
         isPending={
           deleteStoryMutation.isPending ||
           deleteEventMutation.isPending ||
+          deleteScreenshotMutation.isPending ||
           withdrawMutation.isPending
         }
         onConfirm={() => void handleConfirmDelete()}

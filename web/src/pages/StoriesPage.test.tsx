@@ -528,4 +528,103 @@ describe('Stories pages', () => {
     expect(patchCalled).toBe(false)
     expect(publishButton).toBeEnabled()
   })
+
+  it('renders optional story cover thumbnail on list and hero banner on detail', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: string) => {
+        if (input.includes('/stories/covered-tale')) {
+          return Promise.resolve({
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                slug: 'covered-tale',
+                title: 'Covered Tale',
+                excerpt: 'A story with a cover.',
+                body: 'Full body text of the covered tale.',
+                author: {
+                  minecraftId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                  username: 'StoneLark',
+                },
+                publishedAt: '2026-12-09T08:00:00Z',
+                updatedAt: '2026-12-09T08:00:00Z',
+                isPublished: true,
+                canManage: false,
+                coverImage: {
+                  url: 'https://media.example.com/story-covers/orig/c1.png',
+                  thumbUrl:
+                    'https://media.example.com/story-covers/thumb/c1.webp',
+                  width: 1920,
+                  height: 1080,
+                },
+              }),
+          })
+        }
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              stories: [
+                {
+                  slug: 'covered-tale',
+                  title: 'Covered Tale',
+                  excerpt: 'A story with a cover.',
+                  author: {
+                    minecraftId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                    username: 'StoneLark',
+                  },
+                  publishedAt: '2026-12-09T08:00:00Z',
+                  coverImage: {
+                    url: 'https://media.example.com/story-covers/orig/c1.png',
+                    thumbUrl:
+                      'https://media.example.com/story-covers/thumb/c1.webp',
+                    width: 1920,
+                    height: 1080,
+                  },
+                },
+              ],
+              page: 1,
+              pageSize: 12,
+              totalItems: 1,
+              totalPages: 1,
+              hasPrevious: false,
+              hasNext: false,
+            }),
+        })
+      }),
+    )
+
+    const { unmount } = renderWithQueryClient(
+      <MemoryRouter>
+        <StoriesPage />
+      </MemoryRouter>,
+    )
+
+    expect(
+      await screen.findByRole('link', { name: 'Covered Tale' }),
+    ).toHaveAttribute('href', '/stories/covered-tale')
+    const listCoverLink = document.querySelector('.story-archive-cover')
+    expect(listCoverLink).toHaveAttribute('href', '/stories/covered-tale')
+    expect(listCoverLink).toHaveAttribute('aria-hidden', 'true')
+    expect(listCoverLink).toHaveAttribute('tabindex', '-1')
+    unmount()
+
+    renderWithQueryClient(
+      <MemoryRouter initialEntries={['/stories/covered-tale']}>
+        <Routes>
+          <Route path="/stories/:slug" element={<StoryDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(
+      await screen.findByRole('heading', { name: 'Covered Tale' }),
+    ).toBeInTheDocument()
+    const heroCover = document.querySelector('.story-detail-cover-img')
+    expect(heroCover).toHaveAttribute(
+      'src',
+      'https://media.example.com/story-covers/orig/c1.png',
+    )
+    expect(heroCover).toHaveAttribute('alt', '')
+  })
 })

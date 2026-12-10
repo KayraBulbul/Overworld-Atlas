@@ -11,6 +11,7 @@ import (
 	"github.com/KayraBulbul/Overworld-Atlas/api/internal/auth"
 	database "github.com/KayraBulbul/Overworld-Atlas/api/internal/database/generated"
 	"github.com/KayraBulbul/Overworld-Atlas/api/internal/respond"
+	"github.com/KayraBulbul/Overworld-Atlas/api/internal/storage"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -28,8 +29,16 @@ type StoryHandler struct {
 	queries   *database.Queries
 	txStarter TxStarter
 	notifier  *BotNotifier
+	store     storage.Store
 	logger    *slog.Logger
 	now       func() time.Time
+}
+
+type StoryCoverImage struct {
+	URL      string `json:"url"`
+	ThumbURL string `json:"thumbUrl"`
+	Width    int32  `json:"width"`
+	Height   int32  `json:"height"`
 }
 
 type StorySummary struct {
@@ -38,6 +47,7 @@ type StorySummary struct {
 	Excerpt     string             `json:"excerpt"`
 	Author      Player             `json:"author"`
 	PublishedAt pgtype.Timestamptz `json:"publishedAt"`
+	CoverImage  *StoryCoverImage   `json:"coverImage"`
 }
 
 type StoryDetail struct {
@@ -63,6 +73,10 @@ func (s *StoryHandler) SetNotifier(notifier *BotNotifier) {
 
 func (s *StoryHandler) SetTxStarter(txStarter TxStarter) {
 	s.txStarter = txStarter
+}
+
+func (s *StoryHandler) SetStore(store storage.Store) {
+	s.store = store
 }
 
 func (s *StoryHandler) GetStoriesPageHandler(w http.ResponseWriter, r *http.Request) {
@@ -95,6 +109,7 @@ func (s *StoryHandler) GetStoriesPageHandler(w http.ResponseWriter, r *http.Requ
 			Excerpt:     story.Excerpt,
 			Author:      Player{MinecraftID: story.MinecraftID, Username: story.Username},
 			PublishedAt: story.PublishedAt,
+			CoverImage:  buildCoverImage(s.store, story.CoverObjectKey, story.CoverThumbKey, story.CoverWidth, story.CoverHeight),
 		})
 	}
 
@@ -141,6 +156,7 @@ func (s *StoryHandler) GetStoryBySlugHandler(w http.ResponseWriter, r *http.Requ
 			Excerpt:     story.Excerpt,
 			Author:      Player{MinecraftID: story.MinecraftID, Username: story.Username},
 			PublishedAt: story.PublishedAt,
+			CoverImage:  buildCoverImage(s.store, story.CoverObjectKey, story.CoverThumbKey, story.CoverWidth, story.CoverHeight),
 		},
 		Body:          story.Body,
 		UpdatedAt:     story.UpdatedAt,
@@ -151,10 +167,12 @@ func (s *StoryHandler) GetStoryBySlugHandler(w http.ResponseWriter, r *http.Requ
 }
 
 type storyWriteRequest struct {
-	Title       string  `json:"title"`
-	Excerpt     *string `json:"excerpt"`
-	Body        string  `json:"body"`
-	IsPublished *bool   `json:"isPublished"`
+	Title         string  `json:"title"`
+	Excerpt       *string `json:"excerpt"`
+	Body          string  `json:"body"`
+	IsPublished   *bool   `json:"isPublished"`
+	CoverUploadID *string `json:"coverUploadId"`
+	RemoveCover   bool    `json:"removeCover"`
 }
 
 func validateStoryFields(titleRaw, bodyRaw string, excerptRaw *string) (title, body, excerpt string, excerptIsAuto bool, errMsg string) {
@@ -223,27 +241,74 @@ func (s *StoryHandler) CreateStoryHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	now := pgtype.Timestamptz{Time: s.now().UTC(), Valid: true}
+	nowTime := s.now().UTC()
+	now := pgtype.Timestamptz{Time: nowTime, Valid: true}
 	var publishedAt pgtype.Timestamptz
 	if isPublished {
 		publishedAt = now
 	}
 
+	var promotedCover *promotedUpload
+	if req.CoverUploadID != nil && strings.TrimSpace(*req.CoverUploadID) != "" {
+		promoted, err := prepareAndPromotePendingUpload(
+			r.Context(),
+			s.queries,
+			s.store,
+			s.logger,
+			user.UserID,
+			*req.CoverUploadID,
+			UploadPurposeStoryCover,
+			nowTime,
+		)
+		if err != nil {
+			writeUploadVerifyError(w, s.logger, "error verifying story cover upload", err)
+			return
+		}
+		promotedCover = &promoted
+	}
+
 	var created database.CreateStoryRow
+	var uploadAlreadyConsumed bool
 	err = runInTx(r.Context(), s.txStarter, s.queries, func(q *database.Queries) error {
+		var coverKey, coverThumb pgtype.Text
+		var coverW, coverH pgtype.Int4
+		if promotedCover != nil {
+			consumed, txErr := q.ConsumePendingUpload(r.Context(), database.ConsumePendingUploadParams{
+				UploadID:  promotedCover.pending.UploadID,
+				UserID:    user.UserID,
+				Purpose:   UploadPurposeStoryCover,
+				ExpiresAt: now,
+			})
+			if errors.Is(txErr, pgx.ErrNoRows) {
+				uploadAlreadyConsumed = true
+				return txErr
+			}
+			if txErr != nil {
+				return txErr
+			}
+			coverKey = pgtype.Text{String: promotedCover.finalOrigKey, Valid: true}
+			coverThumb = pgtype.Text{String: promotedCover.finalThumbKey, Valid: true}
+			coverW = pgtype.Int4{Int32: consumed.Width, Valid: true}
+			coverH = pgtype.Int4{Int32: consumed.Height, Valid: true}
+		}
+
 		var txErr error
 		created, txErr = q.CreateStory(r.Context(), database.CreateStoryParams{
-			StoryID:       storyID,
-			AuthorID:      user.PlayerID,
-			Title:         title,
-			Body:          body,
-			Excerpt:       excerpt,
-			ExcerptIsAuto: excerptIsAuto,
-			Slug:          slug,
-			CreatedAt:     now,
-			UpdatedAt:     now,
-			IsPublished:   isPublished,
-			PublishedAt:   publishedAt,
+			StoryID:        storyID,
+			AuthorID:       user.PlayerID,
+			Title:          title,
+			Body:           body,
+			Excerpt:        excerpt,
+			ExcerptIsAuto:  excerptIsAuto,
+			Slug:           slug,
+			CreatedAt:      now,
+			UpdatedAt:      now,
+			IsPublished:    isPublished,
+			PublishedAt:    publishedAt,
+			CoverObjectKey: coverKey,
+			CoverThumbKey:  coverThumb,
+			CoverWidth:     coverW,
+			CoverHeight:    coverH,
 		})
 		if txErr != nil {
 			return txErr
@@ -266,12 +331,23 @@ func (s *StoryHandler) CreateStoryHandler(w http.ResponseWriter, r *http.Request
 		return nil
 	})
 	if err != nil {
+		if promotedCover != nil {
+			deleteStoredKeys(r.Context(), s.store, s.logger, promotedCover.finalOrigKey, promotedCover.finalThumbKey)
+		}
+		if uploadAlreadyConsumed {
+			respond.WithError(w, http.StatusConflict, "upload_already_used", "This cover upload session has already been used or expired. Please upload the cover again.")
+			return
+		}
 		if isUniqueViolation(err) {
 			respond.WithError(w, http.StatusConflict, "slug_conflict", "Could not reserve a unique slug; please try again.")
 			return
 		}
 		serverError(w, s.logger, "error creating story", err)
 		return
+	}
+
+	if promotedCover != nil {
+		deleteStoredKeys(r.Context(), s.store, s.logger, promotedCover.pending.ObjectKey, promotedCover.pending.ThumbKey)
 	}
 
 	respond.WithJSON(w, http.StatusCreated, StoryDetail{
@@ -281,6 +357,7 @@ func (s *StoryHandler) CreateStoryHandler(w http.ResponseWriter, r *http.Request
 			Excerpt:     created.Excerpt,
 			Author:      Player{MinecraftID: user.MinecraftID, Username: user.MinecraftUsername},
 			PublishedAt: created.PublishedAt,
+			CoverImage:  buildCoverImage(s.store, created.CoverObjectKey, created.CoverThumbKey, created.CoverWidth, created.CoverHeight),
 		},
 		Body:          created.Body,
 		UpdatedAt:     created.UpdatedAt,
@@ -324,29 +401,132 @@ func (s *StoryHandler) UpdateStoryHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	isPublished := existing.IsPublished
-	if req.IsPublished != nil {
-		isPublished = *req.IsPublished
+	hasNewCover := req.CoverUploadID != nil && strings.TrimSpace(*req.CoverUploadID) != ""
+	if hasNewCover && req.RemoveCover {
+		respond.WithError(w, http.StatusBadRequest, "validation_error", "Cannot specify both coverUploadId and removeCover.")
+		return
 	}
 
-	now := pgtype.Timestamptz{Time: s.now().UTC(), Valid: true}
-	publishedAt := existing.PublishedAt
-	if isPublished && !publishedAt.Valid {
-		publishedAt = now
+	nowTime := s.now().UTC()
+	now := pgtype.Timestamptz{Time: nowTime, Valid: true}
+
+	var promotedCover *promotedUpload
+	if hasNewCover {
+		promoted, err := prepareAndPromotePendingUpload(
+			r.Context(),
+			s.queries,
+			s.store,
+			s.logger,
+			user.UserID,
+			*req.CoverUploadID,
+			UploadPurposeStoryCover,
+			nowTime,
+		)
+		if err != nil {
+			writeUploadVerifyError(w, s.logger, "error verifying story cover upload", err)
+			return
+		}
+		promotedCover = &promoted
 	}
 
 	var updated database.UpdateStoryRow
+	var uploadAlreadyConsumed bool
+	var storyMissingInTx bool
+	var oldKeysToDelete []string
+
 	err = runInTx(r.Context(), s.txStarter, s.queries, func(q *database.Queries) error {
+		// Re-read the row under FOR UPDATE inside the transaction so concurrent
+		// PATCHes (e.g. quick-publish racing a cover replace) never clobber or
+		// orphan cover keys.
+		curCoverKey := existing.CoverObjectKey
+		curCoverThumb := existing.CoverThumbKey
+		curCoverW := existing.CoverWidth
+		curCoverH := existing.CoverHeight
+		curPublished := existing.IsPublished
+		curPublishedAt := existing.PublishedAt
+
+		if s.txStarter != nil {
+			locked, lockErr := q.GetStoryByIDForUpdate(r.Context(), existing.StoryID)
+			if errors.Is(lockErr, pgx.ErrNoRows) {
+				storyMissingInTx = true
+				return lockErr
+			}
+			if lockErr != nil {
+				return lockErr
+			}
+			curCoverKey = locked.CoverObjectKey
+			curCoverThumb = locked.CoverThumbKey
+			curCoverW = locked.CoverWidth
+			curCoverH = locked.CoverHeight
+			curPublished = locked.IsPublished
+			curPublishedAt = locked.PublishedAt
+		}
+
+		isPublished := curPublished
+		if req.IsPublished != nil {
+			isPublished = *req.IsPublished
+		}
+		publishedAt := curPublishedAt
+		if isPublished && !publishedAt.Valid {
+			publishedAt = now
+		}
+
+		coverKey := curCoverKey
+		coverThumb := curCoverThumb
+		coverW := curCoverW
+		coverH := curCoverH
+
+		if promotedCover != nil {
+			consumed, txErr := q.ConsumePendingUpload(r.Context(), database.ConsumePendingUploadParams{
+				UploadID:  promotedCover.pending.UploadID,
+				UserID:    user.UserID,
+				Purpose:   UploadPurposeStoryCover,
+				ExpiresAt: now,
+			})
+			if errors.Is(txErr, pgx.ErrNoRows) {
+				uploadAlreadyConsumed = true
+				return txErr
+			}
+			if txErr != nil {
+				return txErr
+			}
+			if curCoverKey.Valid {
+				oldKeysToDelete = append(oldKeysToDelete, curCoverKey.String)
+			}
+			if curCoverThumb.Valid {
+				oldKeysToDelete = append(oldKeysToDelete, curCoverThumb.String)
+			}
+			coverKey = pgtype.Text{String: promotedCover.finalOrigKey, Valid: true}
+			coverThumb = pgtype.Text{String: promotedCover.finalThumbKey, Valid: true}
+			coverW = pgtype.Int4{Int32: consumed.Width, Valid: true}
+			coverH = pgtype.Int4{Int32: consumed.Height, Valid: true}
+		} else if req.RemoveCover {
+			if curCoverKey.Valid {
+				oldKeysToDelete = append(oldKeysToDelete, curCoverKey.String)
+			}
+			if curCoverThumb.Valid {
+				oldKeysToDelete = append(oldKeysToDelete, curCoverThumb.String)
+			}
+			coverKey = pgtype.Text{}
+			coverThumb = pgtype.Text{}
+			coverW = pgtype.Int4{}
+			coverH = pgtype.Int4{}
+		}
+
 		var txErr error
 		updated, txErr = q.UpdateStory(r.Context(), database.UpdateStoryParams{
-			StoryID:       existing.StoryID,
-			Title:         title,
-			Body:          body,
-			Excerpt:       excerpt,
-			ExcerptIsAuto: excerptIsAuto,
-			IsPublished:   isPublished,
-			PublishedAt:   publishedAt,
-			UpdatedAt:     now,
+			StoryID:        existing.StoryID,
+			Title:          title,
+			Body:           body,
+			Excerpt:        excerpt,
+			ExcerptIsAuto:  excerptIsAuto,
+			IsPublished:    isPublished,
+			PublishedAt:    publishedAt,
+			UpdatedAt:      now,
+			CoverObjectKey: coverKey,
+			CoverThumbKey:  coverThumb,
+			CoverWidth:     coverW,
+			CoverHeight:    coverH,
 		})
 		if txErr != nil {
 			return txErr
@@ -369,8 +549,26 @@ func (s *StoryHandler) UpdateStoryHandler(w http.ResponseWriter, r *http.Request
 		return s.notifier.CancelPendingStoryNotificationsTx(r.Context(), q, updated.StoryID)
 	})
 	if err != nil {
+		if promotedCover != nil {
+			deleteStoredKeys(r.Context(), s.store, s.logger, promotedCover.finalOrigKey, promotedCover.finalThumbKey)
+		}
+		if storyMissingInTx {
+			respond.WithError(w, http.StatusNotFound, "story_not_found", "story not found")
+			return
+		}
+		if uploadAlreadyConsumed {
+			respond.WithError(w, http.StatusConflict, "upload_already_used", "This cover upload session has already been used or expired. Please upload the cover again.")
+			return
+		}
 		serverError(w, s.logger, "error updating story", err)
 		return
+	}
+
+	if promotedCover != nil {
+		deleteStoredKeys(r.Context(), s.store, s.logger, promotedCover.pending.ObjectKey, promotedCover.pending.ThumbKey)
+	}
+	if len(oldKeysToDelete) > 0 {
+		deleteStoredKeys(r.Context(), s.store, s.logger, oldKeysToDelete...)
 	}
 
 	respond.WithJSON(w, http.StatusOK, StoryDetail{
@@ -380,6 +578,7 @@ func (s *StoryHandler) UpdateStoryHandler(w http.ResponseWriter, r *http.Request
 			Excerpt:     updated.Excerpt,
 			Author:      Player{MinecraftID: existing.MinecraftID, Username: existing.Username},
 			PublishedAt: updated.PublishedAt,
+			CoverImage:  buildCoverImage(s.store, updated.CoverObjectKey, updated.CoverThumbKey, updated.CoverWidth, updated.CoverHeight),
 		},
 		Body:          updated.Body,
 		UpdatedAt:     updated.UpdatedAt,
@@ -412,14 +611,38 @@ func (s *StoryHandler) DeleteStoryHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	coverKeyToDelete := existing.CoverObjectKey
+	coverThumbToDelete := existing.CoverThumbKey
+	var storyMissingInTx bool
+
 	if err := runInTx(r.Context(), s.txStarter, s.queries, func(q *database.Queries) error {
+		if s.txStarter != nil {
+			locked, lockErr := q.GetStoryByIDForUpdate(r.Context(), existing.StoryID)
+			if errors.Is(lockErr, pgx.ErrNoRows) {
+				storyMissingInTx = true
+				return lockErr
+			}
+			if lockErr != nil {
+				return lockErr
+			}
+			coverKeyToDelete = locked.CoverObjectKey
+			coverThumbToDelete = locked.CoverThumbKey
+		}
 		if err := q.DeleteStory(r.Context(), existing.StoryID); err != nil {
 			return err
 		}
 		return s.notifier.CancelPendingStoryNotificationsTx(r.Context(), q, existing.StoryID)
 	}); err != nil {
+		if storyMissingInTx {
+			respond.WithError(w, http.StatusNotFound, "story_not_found", "story not found")
+			return
+		}
 		serverError(w, s.logger, "error deleting story", err)
 		return
+	}
+
+	if coverKeyToDelete.Valid || coverThumbToDelete.Valid {
+		deleteStoredKeys(r.Context(), s.store, s.logger, coverKeyToDelete.String, coverThumbToDelete.String)
 	}
 
 	w.WriteHeader(http.StatusNoContent)

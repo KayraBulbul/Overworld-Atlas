@@ -20,9 +20,17 @@ function parseHttpsOrigin(raw: string | undefined): string | null {
 function buildCloudflareHeaders(
   env: Record<string, string>,
   mode: string,
-): { source: string; apiOrigin: string | null; mapOrigin: string | null } {
+): {
+  source: string
+  apiOrigin: string | null
+  mapOrigin: string | null
+  mediaOrigin: string | null
+  r2UploadOrigin: string | null
+} {
   const apiOrigin = parseHttpsOrigin(env.VITE_API_BASE_URL)
   const mapOrigin = parseHttpsOrigin(env.VITE_BLUEMAP_URL)
+  const mediaOrigin = parseHttpsOrigin(env.VITE_MEDIA_BASE_URL)
+  const r2UploadOrigin = parseHttpsOrigin(env.VITE_R2_UPLOAD_ORIGIN)
 
   const isCloudflareBuild = Boolean(
     process.env.CF_PAGES || process.env.WORKERS_CI,
@@ -32,8 +40,39 @@ function buildCloudflareHeaders(
       'Cloudflare production builds require VITE_API_BASE_URL to be a valid https:// URL.',
     )
   }
+  if (mode === 'production' && isCloudflareBuild) {
+    if (!mediaOrigin) {
+      console.warn(
+        '[cloudflare-pages-headers] Warning: VITE_MEDIA_BASE_URL is unset; R2 screenshots and story covers will be blocked by CSP img-src.',
+      )
+    }
+    if (!r2UploadOrigin) {
+      console.warn(
+        '[cloudflare-pages-headers] Warning: VITE_R2_UPLOAD_ORIGIN is unset; browser presigned R2 uploads will be blocked by CSP connect-src.',
+      )
+    }
+  }
 
-  const connectSrc = apiOrigin ? `'self' ${apiOrigin}` : "'self'"
+  const connectOrigins = ["'self'"]
+  if (apiOrigin) {
+    connectOrigins.push(apiOrigin)
+  }
+  if (r2UploadOrigin && !connectOrigins.includes(r2UploadOrigin)) {
+    connectOrigins.push(r2UploadOrigin)
+  }
+  const connectSrc = connectOrigins.join(' ')
+
+  const imgOrigins = [
+    "'self'",
+    'https://api.mineatar.io',
+    'https://cdn.discordapp.com',
+  ]
+  if (mediaOrigin && !imgOrigins.includes(mediaOrigin)) {
+    imgOrigins.push(mediaOrigin)
+  }
+  imgOrigins.push('data:', 'blob:')
+  const imgSrc = imgOrigins.join(' ')
+
   const frameSrc = mapOrigin ?? "'none'"
 
   const csp = [
@@ -41,7 +80,7 @@ function buildCloudflareHeaders(
     "script-src 'self'",
     "style-src 'self'",
     "font-src 'self'",
-    "img-src 'self' https://api.mineatar.io https://cdn.discordapp.com data:",
+    `img-src ${imgSrc}`,
     `connect-src ${connectSrc}`,
     `frame-src ${frameSrc}`,
     "object-src 'none'",
@@ -69,7 +108,7 @@ function buildCloudflareHeaders(
     '',
   ].join('\n')
 
-  return { source, apiOrigin, mapOrigin }
+  return { source, apiOrigin, mapOrigin, mediaOrigin, r2UploadOrigin }
 }
 
 function cloudflareHeadersPlugin(
@@ -80,9 +119,10 @@ function cloudflareHeadersPlugin(
     name: 'cloudflare-pages-headers',
     apply: 'build',
     generateBundle() {
-      const { source, apiOrigin, mapOrigin } = buildCloudflareHeaders(env, mode)
+      const { source, apiOrigin, mapOrigin, mediaOrigin, r2UploadOrigin } =
+        buildCloudflareHeaders(env, mode)
       console.info(
-        `[cloudflare-pages-headers] connect-src=${apiOrigin ?? "'self'"} frame-src=${mapOrigin ?? "'none'"}`,
+        `[cloudflare-pages-headers] connect-src=${apiOrigin ?? "'self'"}${r2UploadOrigin ? ` ${r2UploadOrigin}` : ''} img-src=${mediaOrigin ?? 'default'} frame-src=${mapOrigin ?? "'none'"}`,
       )
       this.emitFile({
         type: 'asset',

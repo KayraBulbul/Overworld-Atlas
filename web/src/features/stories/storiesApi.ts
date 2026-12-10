@@ -5,12 +5,20 @@ import {
   type PlayerProfile,
 } from '../../api/client'
 
+export type StoryCoverImage = {
+  url: string
+  thumbUrl: string
+  width: number
+  height: number
+}
+
 export type StorySummary = {
   slug: string
   title: string
   excerpt: string
   author: PlayerProfile
   publishedAt: string | null
+  coverImage?: StoryCoverImage | null
 }
 
 export type StoryDetail = StorySummary & {
@@ -35,6 +43,8 @@ export type StoryWritePayload = {
   excerpt?: string
   body: string
   isPublished: boolean
+  coverUploadId?: string
+  removeCover?: boolean
 }
 
 export function fetchStories(

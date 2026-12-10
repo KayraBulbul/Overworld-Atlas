@@ -11,6 +11,7 @@ import (
 	database "github.com/KayraBulbul/Overworld-Atlas/api/internal/database/generated"
 	"github.com/KayraBulbul/Overworld-Atlas/api/internal/mojang"
 	"github.com/KayraBulbul/Overworld-Atlas/api/internal/respond"
+	"github.com/KayraBulbul/Overworld-Atlas/api/internal/storage"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -19,6 +20,7 @@ type AccountHandler struct {
 	queries   *database.Queries
 	txStarter TxStarter
 	mojang    MojangLookup
+	store     storage.Store
 	logger    *slog.Logger
 	now       func() time.Time
 }
@@ -43,6 +45,10 @@ func NewAccountHandler(queries *database.Queries, txStarter TxStarter, mojangCli
 		logger:    logger,
 		now:       func() time.Time { return time.Now().UTC() },
 	}
+}
+
+func (h *AccountHandler) SetStore(store storage.Store) {
+	h.store = store
 }
 
 type updatePreferencesRequest struct {
@@ -294,6 +300,7 @@ func (h *AccountHandler) ListMyStoriesHandler(w http.ResponseWriter, r *http.Req
 				Excerpt:     row.Excerpt,
 				Author:      Player{MinecraftID: row.MinecraftID, Username: row.Username},
 				PublishedAt: row.PublishedAt,
+				CoverImage:  buildCoverImage(h.store, row.CoverObjectKey, row.CoverThumbKey, row.CoverWidth, row.CoverHeight),
 			},
 			IsPublished: row.IsPublished,
 			UpdatedAt:   row.UpdatedAt,
@@ -347,4 +354,39 @@ func (h *AccountHandler) ListMyEventsHandler(w http.ResponseWriter, r *http.Requ
 	respond.WithJSON(w, http.StatusOK, struct {
 		Events []AccountEventItem `json:"events"`
 	}{Events: items})
+}
+
+func (h *AccountHandler) ListMyScreenshotsHandler(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		respond.WithError(w, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
+		return
+	}
+
+	if !user.PlayerID.Valid {
+		respond.WithJSON(w, http.StatusOK, struct {
+			Screenshots []ScreenshotItem `json:"screenshots"`
+		}{Screenshots: []ScreenshotItem{}})
+		return
+	}
+
+	rows, err := h.queries.ListScreenshotsByUploader(r.Context(), user.PlayerID)
+	if err != nil {
+		serverError(w, h.logger, "error listing user screenshots", err)
+		return
+	}
+
+	items := make([]ScreenshotItem, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, buildScreenshotItem(
+			h.store, row.ScreenshotID, row.UploaderID, row.Title, row.Caption,
+			row.ObjectKey, row.ThumbKey, row.Width, row.Height, row.TakenAt, row.CreatedAt,
+			row.Dimension, row.CoordX, row.CoordY, row.CoordZ, row.MinecraftID, row.Username,
+			user, true,
+		))
+	}
+
+	respond.WithJSON(w, http.StatusOK, struct {
+		Screenshots []ScreenshotItem `json:"screenshots"`
+	}{Screenshots: items})
 }

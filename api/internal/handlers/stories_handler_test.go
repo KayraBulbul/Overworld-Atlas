@@ -21,8 +21,8 @@ func TestStoriesPageHandler(t *testing.T) {
 		pool, queries, logger := newMockQueries(t)
 		h := NewStoryHandler(queries, logger)
 
-		rows := pgxmock.NewRows([]string{"slug", "title", "excerpt", "published_at", "minecraft_id", "username"}).
-			AddRow("bridge", "Bridge", "Short excerpt", pubAt, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "StoneLark")
+		rows := pgxmock.NewRows([]string{"slug", "title", "excerpt", "published_at", "cover_object_key", "cover_thumb_key", "cover_width", "cover_height", "minecraft_id", "username"}).
+			AddRow("bridge", "Bridge", "Short excerpt", pubAt, nil, nil, nil, nil, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "StoneLark")
 		pool.ExpectQuery("GetPageOfStories").WithArgs(int32(12), int32(0)).WillReturnRows(rows)
 		pool.ExpectQuery("GetPublishedStoryCount").WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(1)))
 
@@ -54,7 +54,7 @@ func TestStoriesPageHandler(t *testing.T) {
 		pool, queries, logger := newMockQueries(t)
 		h := NewStoryHandler(queries, logger)
 
-		rows := pgxmock.NewRows([]string{"slug", "title", "excerpt", "published_at", "minecraft_id", "username"})
+		rows := pgxmock.NewRows([]string{"slug", "title", "excerpt", "published_at", "cover_object_key", "cover_thumb_key", "cover_width", "cover_height", "minecraft_id", "username"})
 		pool.ExpectQuery("GetPageOfStories").WithArgs(int32(3), int32(0)).WillReturnRows(rows)
 		pool.ExpectQuery("GetPublishedStoryCount").WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(0)))
 
@@ -86,14 +86,14 @@ func TestStoriesPageHandler(t *testing.T) {
 
 func TestStoryBySlugHandler(t *testing.T) {
 	pubAt := time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC)
-	storyCols := []string{"story_id", "author_id", "slug", "title", "excerpt", "excerpt_is_auto", "body", "is_published", "published_at", "created_at", "updated_at", "minecraft_id", "username"}
+	storyCols := []string{"story_id", "author_id", "slug", "title", "excerpt", "excerpt_is_auto", "body", "is_published", "published_at", "created_at", "updated_at", "cover_object_key", "cover_thumb_key", "cover_width", "cover_height", "minecraft_id", "username"}
 
 	t.Run("returns published story detail without internal IDs", func(t *testing.T) {
 		pool, queries, logger := newMockQueries(t)
 		h := NewStoryHandler(queries, logger)
 
 		rows := pgxmock.NewRows(storyCols).
-			AddRow("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "bridge", "Bridge", "Excerpt", false, "Full body", true, pubAt, pubAt, pubAt, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "StoneLark")
+			AddRow("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "bridge", "Bridge", "Excerpt", false, "Full body", true, pubAt, pubAt, pubAt, nil, nil, nil, nil, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "StoneLark")
 		pool.ExpectQuery("GetStoryBySlugAnyStatus").WithArgs("bridge").WillReturnRows(rows)
 
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/stories/bridge", nil)
@@ -121,7 +121,7 @@ func TestStoryBySlugHandler(t *testing.T) {
 
 		// Guest gets 404.
 		pool.ExpectQuery("GetStoryBySlugAnyStatus").WithArgs("secret-draft").WillReturnRows(
-			pgxmock.NewRows(storyCols).AddRow("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "secret-draft", "Secret", "Excerpt", true, "Draft body", false, nil, pubAt, pubAt, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "StoneLark"),
+			pgxmock.NewRows(storyCols).AddRow("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "secret-draft", "Secret", "Excerpt", true, "Draft body", false, nil, pubAt, pubAt, nil, nil, nil, nil, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "StoneLark"),
 		)
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/stories/secret-draft", nil)
 		req.SetPathValue("slug", "secret-draft")
@@ -133,7 +133,7 @@ func TestStoryBySlugHandler(t *testing.T) {
 
 		// Owner gets 200 with isPublished=false and canManage=true.
 		pool.ExpectQuery("GetStoryBySlugAnyStatus").WithArgs("secret-draft").WillReturnRows(
-			pgxmock.NewRows(storyCols).AddRow("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "secret-draft", "Secret", "Excerpt", true, "Draft body", false, nil, pubAt, pubAt, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "StoneLark"),
+			pgxmock.NewRows(storyCols).AddRow("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "secret-draft", "Secret", "Excerpt", true, "Draft body", false, nil, pubAt, pubAt, nil, nil, nil, nil, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "StoneLark"),
 		)
 		ownerReq := httptest.NewRequest(http.MethodGet, "/api/v1/stories/secret-draft", nil)
 		ownerReq.SetPathValue("slug", "secret-draft")

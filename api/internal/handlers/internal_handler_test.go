@@ -191,10 +191,11 @@ func TestInternalGetUserByDiscordID(t *testing.T) {
 
 		storyRows := pgxmock.NewRows([]string{
 			"story_id", "author_id", "slug", "title", "excerpt", "is_published", "published_at",
-			"created_at", "updated_at", "minecraft_id", "username",
+			"created_at", "updated_at", "cover_object_key", "cover_thumb_key", "cover_width", "cover_height",
+			"minecraft_id", "username",
 		}).
-			AddRow(mustUUID(t, "55555555-5555-4555-8555-555555555555"), playerID, "s1", "S1", "E1", true, now, now, now, mcID, "Spizl").
-			AddRow(mustUUID(t, "66666666-6666-4666-8666-666666666666"), playerID, "s2", "S2", "E2", false, pgtype.Timestamptz{}, now, now, mcID, "Spizl")
+			AddRow(mustUUID(t, "55555555-5555-4555-8555-555555555555"), playerID, "s1", "S1", "E1", true, now, now, now, pgtype.Text{}, pgtype.Text{}, pgtype.Int4{}, pgtype.Int4{}, mcID, "Spizl").
+			AddRow(mustUUID(t, "66666666-6666-4666-8666-666666666666"), playerID, "s2", "S2", "E2", false, pgtype.Timestamptz{}, now, now, pgtype.Text{}, pgtype.Text{}, pgtype.Int4{}, pgtype.Int4{}, mcID, "Spizl")
 		pool.ExpectQuery("FROM stories AS s").
 			WithArgs(playerID).
 			WillReturnRows(storyRows)
@@ -326,14 +327,17 @@ func TestStoryPublishRollsBackOnOutboxFailure(t *testing.T) {
 		WithArgs(
 			pgxmock.AnyArg(), playerID, "Spawn Town", "Long enough story body for validation.",
 			"Long enough story body for validation.", true, "spawn-town", nowTS, nowTS, true, nowTS,
+			pgtype.Text{}, pgtype.Text{}, pgtype.Int4{}, pgtype.Int4{},
 		).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"story_id", "author_id", "title", "body", "excerpt", "excerpt_is_auto",
 			"slug", "created_at", "updated_at", "is_published", "published_at",
+			"cover_object_key", "cover_thumb_key", "cover_width", "cover_height",
 		}).AddRow(
 			mustUUID(t, "11111111-1111-4111-8111-111111111111"),
 			playerID, "Spawn Town", "Long enough story body for validation.",
 			"Long enough story body for validation.", true, "spawn-town", nowTS, nowTS, true, nowTS,
+			pgtype.Text{}, pgtype.Text{}, pgtype.Int4{}, pgtype.Int4{},
 		))
 
 	pool.ExpectQuery("FROM users").

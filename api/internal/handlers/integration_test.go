@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -46,7 +47,7 @@ func openIntegrationTx(t *testing.T) (*database.Queries, pgx.Tx, func(sql string
 		_ = tx.Rollback(context.Background())
 	})
 
-	if _, err := tx.Exec(ctx, "TRUNCATE bot_notifications, applications, sessions, users, stories, events, players"); err != nil {
+	if _, err := tx.Exec(ctx, "TRUNCATE bot_notifications, applications, screenshots, pending_uploads, sessions, users, stories, events, players"); err != nil {
 		t.Fatalf("truncate tables: %v", err)
 	}
 
@@ -778,5 +779,255 @@ func TestIntegrationPhase6ApplicationsWorkflow(t *testing.T) {
 	_ = json.Unmarshal(queueRec.Body.Bytes(), &queueBody)
 	if queueBody.PendingCount != 0 || len(queueBody.Applications) != 3 {
 		t.Fatalf("unexpected queue body: pending=%d len=%d", queueBody.PendingCount, len(queueBody.Applications))
+	}
+}
+
+func TestIntegrationPhase7ScreenshotsAndStoryCovers(t *testing.T) {
+	queries, tx, exec := openIntegrationTx(t)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	now := time.Date(2026, 12, 10, 4, 0, 0, 0, time.UTC)
+
+	store := newFakeMemoryStore()
+	playerID := "00000000-0000-0000-0000-000000000701"
+	otherPlayerID := "00000000-0000-0000-0000-000000000702"
+	userID := "00000000-0000-0000-0000-000000000711"
+	otherUserID := "00000000-0000-0000-0000-000000000712"
+	adminUserID := "00000000-0000-0000-0000-000000000713"
+
+	exec(`INSERT INTO players (player_id, minecraft_id, username, created_at, updated_at) VALUES
+		($1, '10000000-0000-0000-0000-000000000701', 'StoneLark', $3, $3),
+		($2, '10000000-0000-0000-0000-000000000702', 'MossByte', $3, $3)`,
+		playerID, otherPlayerID, now)
+	exec(`INSERT INTO users (user_id, discord_id, discord_username, role, player_id, created_at, updated_at) VALUES
+		($1, '700000000000000001', 'stonelark_dc', 'member', $4, $6, $6),
+		($2, '700000000000000002', 'mossbyte_dc', 'member', $5, $6, $6),
+		($3, '700000000000000003', 'admin_dc', 'admin', NULL, $6, $6)`,
+		userID, otherUserID, adminUserID, playerID, otherPlayerID, now)
+
+	memberSession := &auth.SessionUser{
+		UserID:            mustUUID(t, userID),
+		Role:              auth.RoleMember,
+		PlayerID:          mustUUID(t, playerID),
+		MinecraftID:       mustUUID(t, "10000000-0000-0000-0000-000000000701"),
+		MinecraftUsername: "StoneLark",
+	}
+	otherSession := &auth.SessionUser{
+		UserID:            mustUUID(t, otherUserID),
+		Role:              auth.RoleMember,
+		PlayerID:          mustUUID(t, otherPlayerID),
+		MinecraftID:       mustUUID(t, "10000000-0000-0000-0000-000000000702"),
+		MinecraftUsername: "MossByte",
+	}
+	adminSession := &auth.SessionUser{
+		UserID: mustUUID(t, adminUserID),
+		Role:   auth.RoleAdmin,
+	}
+
+	uploadsH := NewUploadsHandler(queries, tx, store, logger)
+	uploadsH.now = func() time.Time { return now }
+	screensH := NewScreenshotsHandler(queries, tx, store, logger)
+	screensH.now = func() time.Time { return now }
+	storyH := NewStoryHandler(queries, logger)
+	storyH.SetTxStarter(tx)
+	storyH.SetStore(store)
+	storyH.now = func() time.Time { return now }
+	accountH := NewAccountHandler(queries, tx, nil, logger)
+	accountH.SetStore(store)
+
+	r := chi.NewRouter()
+	r.Get("/screenshots", screensH.GetScreenshotsPageHandler)
+	r.Get("/screenshots/{id}", screensH.GetScreenshotByIDHandler)
+	r.Post("/uploads/presign", uploadsH.PresignUploadHandler)
+	r.Post("/screenshots", screensH.CreateScreenshotHandler)
+	r.Patch("/screenshots/{id}", screensH.UpdateScreenshotHandler)
+	r.Delete("/screenshots/{id}", screensH.DeleteScreenshotHandler)
+	r.Get("/account/screenshots", accountH.ListMyScreenshotsHandler)
+	r.Get("/stories", storyH.GetStoriesPageHandler)
+	r.Get("/stories/{slug}", storyH.GetStoryBySlugHandler)
+	r.Post("/stories", storyH.CreateStoryHandler)
+	r.Patch("/stories/{slug}", storyH.UpdateStoryHandler)
+	r.Delete("/stories/{slug}", storyH.DeleteStoryHandler)
+
+	presignAndPut := func(session *auth.SessionUser, purpose string, thumbMIME string, thumbBytes []byte) (string, string, string) {
+		t.Helper()
+		payload := `{"purpose":"` + purpose + `","contentType":"image/png","sizeBytes":` + strconv.Itoa(len(samplePNGBytes)) + `,"thumbContentType":"` + thumbMIME + `","thumbSizeBytes":` + strconv.Itoa(len(thumbBytes)) + `,"width":1920,"height":1080}`
+		req := httptest.NewRequest(http.MethodPost, "/uploads/presign", strings.NewReader(payload))
+		req = req.WithContext(auth.WithUser(req.Context(), session))
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("presign(%s) status=%d body=%s", purpose, rec.Code, rec.Body.String())
+		}
+		var resp presignUploadResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+		origKey := strings.TrimPrefix(resp.Original.URL, "https://r2.example.invalid/bucket/")
+		thumbKey := strings.TrimPrefix(resp.Thumbnail.URL, "https://r2.example.invalid/bucket/")
+		if !strings.HasPrefix(origKey, "staging/orig/") || !strings.HasPrefix(thumbKey, "staging/thumb/") {
+			t.Fatalf("expected staging keys, got orig=%q thumb=%q", origKey, thumbKey)
+		}
+		store.Put(origKey, "image/png", samplePNGBytes)
+		store.Put(thumbKey, thumbMIME, thumbBytes)
+		return resp.UploadID, origKey, thumbKey
+	}
+
+	// 1. Upload & finalize two screenshots (overworld WebP thumb + nether Safari JPEG thumb),
+	// verifying staging objects are copied to final keys and deleted from staging.
+	u1, stageOrig1, stageThumb1 := presignAndPut(memberSession, UploadPurposeScreenshot, "image/webp", sampleWebPBytes)
+	req := httptest.NewRequest(http.MethodPost, "/screenshots", strings.NewReader(
+		`{"uploadId":"`+u1+`","title":"Goon Mountain Dawn","caption":"Early fog","takenAt":"2026-12-08","coordX":-1129,"coordY":119,"coordZ":1030}`,
+	))
+	req = req.WithContext(auth.WithUser(req.Context(), memberSession))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create screenshot 1 status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var sc1 ScreenshotItem
+	_ = json.Unmarshal(rec.Body.Bytes(), &sc1)
+	if sc1.Dimension == nil || *sc1.Dimension != "overworld" || sc1.Coordinates == nil || sc1.Coordinates.X != -1129 {
+		t.Fatalf("unexpected sc1: %+v", sc1)
+	}
+	if !strings.Contains(sc1.ImageURL, "/screenshots/orig/") || !strings.Contains(sc1.ThumbURL, "/screenshots/thumb/") {
+		t.Fatalf("expected final public URLs, got orig=%q thumb=%q", sc1.ImageURL, sc1.ThumbURL)
+	}
+	if _, stillInStaging := store.objects[stageOrig1]; stillInStaging {
+		t.Fatalf("expected staging original %q to be deleted after finalize", stageOrig1)
+	}
+	if _, stillInStaging := store.objects[stageThumb1]; stillInStaging {
+		t.Fatalf("expected staging thumb %q to be deleted after finalize", stageThumb1)
+	}
+
+	// Reusing the same uploadId fails.
+	req = httptest.NewRequest(http.MethodPost, "/screenshots", strings.NewReader(`{"uploadId":"`+u1+`","title":"Replay attempt"}`))
+	req = req.WithContext(auth.WithUser(req.Context(), memberSession))
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("reused upload status=%d want 400", rec.Code)
+	}
+
+	// Second screenshot in Nether with Safari JPEG thumbnail fallback.
+	screensH.now = func() time.Time { return now.Add(time.Minute) }
+	u2, _, _ := presignAndPut(memberSession, UploadPurposeScreenshot, "image/jpeg", sampleJPEGBytes)
+	req = httptest.NewRequest(http.MethodPost, "/screenshots", strings.NewReader(
+		`{"uploadId":"`+u2+`","title":"Nether Ice Highway","dimension":"nether"}`,
+	))
+	req = req.WithContext(auth.WithUser(req.Context(), memberSession))
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), ".jpg") {
+		t.Fatalf("create screenshot 2 status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Dimension filter & account list.
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/screenshots?dimension=nether", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Nether Ice Highway") || strings.Contains(rec.Body.String(), "Goon Mountain Dawn") {
+		t.Fatalf("dimension filter body=%s", rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/account/screenshots", nil)
+	req = req.WithContext(auth.WithUser(req.Context(), memberSession))
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Goon Mountain Dawn") || !strings.Contains(rec.Body.String(), "Nether Ice Highway") {
+		t.Fatalf("account screenshots body=%s", rec.Body.String())
+	}
+
+	// 3. Other member cannot edit/delete; admin can delete (and R2 objects are removed).
+	req = httptest.NewRequest(http.MethodPatch, "/screenshots/"+sc1.ID, strings.NewReader(`{"title":"Hijacked"}`))
+	req = req.WithContext(auth.WithUser(req.Context(), otherSession))
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("other member patch status=%d want 403", rec.Code)
+	}
+
+	deletedBeforeAdminDel := len(store.deletedKeys)
+	req = httptest.NewRequest(http.MethodDelete, "/screenshots/"+sc1.ID, nil)
+	req = req.WithContext(auth.WithUser(req.Context(), adminSession))
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("admin delete status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(store.deletedKeys) != deletedBeforeAdminDel+2 {
+		t.Fatalf("expected 2 R2 keys deleted on screenshot delete, got %v", store.deletedKeys)
+	}
+
+	// 4. Story cover lifecycle: attach on draft -> preserved on publish PATCH -> replaced -> removed -> delete cleans up.
+	c1, _, _ := presignAndPut(memberSession, UploadPurposeStoryCover, "image/webp", sampleWebPBytes)
+	req = httptest.NewRequest(http.MethodPost, "/stories", strings.NewReader(
+		`{"title":"Bridge Journal","body":"We crossed the western channel at sunrise.","isPublished":false,"coverUploadId":"`+c1+`"}`,
+	))
+	req = req.WithContext(auth.WithUser(req.Context(), memberSession))
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create story with cover status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var story StoryDetail
+	_ = json.Unmarshal(rec.Body.Bytes(), &story)
+	if story.CoverImage == nil || !strings.Contains(story.CoverImage.URL, "story-covers/orig/") {
+		t.Fatalf("missing coverImage on created story: %+v", story)
+	}
+	firstCoverURL := story.CoverImage.URL
+
+	// Publish without cover fields preserves existing cover!
+	req = httptest.NewRequest(http.MethodPatch, "/stories/"+story.Slug, strings.NewReader(
+		`{"title":"Bridge Journal","body":"We crossed the western channel at sunrise.","isPublished":true}`,
+	))
+	req = req.WithContext(auth.WithUser(req.Context(), memberSession))
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("publish story status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var publishedStory StoryDetail
+	_ = json.Unmarshal(rec.Body.Bytes(), &publishedStory)
+	if publishedStory.CoverImage == nil || publishedStory.CoverImage.URL != firstCoverURL {
+		t.Fatalf("expected cover to be preserved on publish PATCH, got %+v", publishedStory.CoverImage)
+	}
+
+	// Replace cover deletes old cover keys and promotes new cover.
+	c2, _, _ := presignAndPut(memberSession, UploadPurposeStoryCover, "image/jpeg", sampleJPEGBytes)
+	deletedBeforeReplace := len(store.deletedKeys)
+	req = httptest.NewRequest(http.MethodPatch, "/stories/"+story.Slug, strings.NewReader(
+		`{"title":"Bridge Journal","body":"We crossed the western channel at sunrise.","isPublished":true,"coverUploadId":"`+c2+`"}`,
+	))
+	req = req.WithContext(auth.WithUser(req.Context(), memberSession))
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("replace cover status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var replacedStory StoryDetail
+	_ = json.Unmarshal(rec.Body.Bytes(), &replacedStory)
+	if replacedStory.CoverImage == nil || replacedStory.CoverImage.URL == firstCoverURL {
+		t.Fatalf("expected replaced cover URL, got %+v", replacedStory.CoverImage)
+	}
+	// 2 staging keys + 2 old cover keys deleted.
+	if len(store.deletedKeys) != deletedBeforeReplace+4 {
+		t.Fatalf("expected staging + old cover keys deleted on replace, got delta=%d", len(store.deletedKeys)-deletedBeforeReplace)
+	}
+
+	// Remove cover clears DB columns and deletes replaced cover from R2.
+	deletedBefore := len(store.deletedKeys)
+	req = httptest.NewRequest(http.MethodPatch, "/stories/"+story.Slug, strings.NewReader(
+		`{"title":"Bridge Journal","body":"We crossed the western channel at sunrise.","isPublished":true,"removeCover":true}`,
+	))
+	req = req.WithContext(auth.WithUser(req.Context(), memberSession))
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("remove cover status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var noCoverStory StoryDetail
+	_ = json.Unmarshal(rec.Body.Bytes(), &noCoverStory)
+	if noCoverStory.CoverImage != nil {
+		t.Fatalf("expected nil coverImage after removeCover, got %+v", noCoverStory.CoverImage)
+	}
+	if len(store.deletedKeys) != deletedBefore+2 {
+		t.Fatalf("expected old cover keys deleted from R2, got %v", store.deletedKeys)
 	}
 }

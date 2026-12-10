@@ -23,9 +23,13 @@ INSERT INTO stories (
   created_at,
   updated_at,
   is_published,
-  published_at
+  published_at,
+  cover_object_key,
+  cover_thumb_key,
+  cover_width,
+  cover_height
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 RETURNING
   story_id,
   author_id,
@@ -37,35 +41,47 @@ RETURNING
   created_at,
   updated_at,
   is_published,
-  published_at
+  published_at,
+  cover_object_key,
+  cover_thumb_key,
+  cover_width,
+  cover_height
 `
 
 type CreateStoryParams struct {
-	StoryID       pgtype.UUID        `json:"story_id"`
-	AuthorID      pgtype.UUID        `json:"author_id"`
-	Title         string             `json:"title"`
-	Body          string             `json:"body"`
-	Excerpt       string             `json:"excerpt"`
-	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
-	Slug          string             `json:"slug"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	IsPublished   bool               `json:"is_published"`
-	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+	StoryID        pgtype.UUID        `json:"story_id"`
+	AuthorID       pgtype.UUID        `json:"author_id"`
+	Title          string             `json:"title"`
+	Body           string             `json:"body"`
+	Excerpt        string             `json:"excerpt"`
+	ExcerptIsAuto  bool               `json:"excerpt_is_auto"`
+	Slug           string             `json:"slug"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	IsPublished    bool               `json:"is_published"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+	CoverObjectKey pgtype.Text        `json:"cover_object_key"`
+	CoverThumbKey  pgtype.Text        `json:"cover_thumb_key"`
+	CoverWidth     pgtype.Int4        `json:"cover_width"`
+	CoverHeight    pgtype.Int4        `json:"cover_height"`
 }
 
 type CreateStoryRow struct {
-	StoryID       pgtype.UUID        `json:"story_id"`
-	AuthorID      pgtype.UUID        `json:"author_id"`
-	Title         string             `json:"title"`
-	Body          string             `json:"body"`
-	Excerpt       string             `json:"excerpt"`
-	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
-	Slug          string             `json:"slug"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	IsPublished   bool               `json:"is_published"`
-	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+	StoryID        pgtype.UUID        `json:"story_id"`
+	AuthorID       pgtype.UUID        `json:"author_id"`
+	Title          string             `json:"title"`
+	Body           string             `json:"body"`
+	Excerpt        string             `json:"excerpt"`
+	ExcerptIsAuto  bool               `json:"excerpt_is_auto"`
+	Slug           string             `json:"slug"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	IsPublished    bool               `json:"is_published"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+	CoverObjectKey pgtype.Text        `json:"cover_object_key"`
+	CoverThumbKey  pgtype.Text        `json:"cover_thumb_key"`
+	CoverWidth     pgtype.Int4        `json:"cover_width"`
+	CoverHeight    pgtype.Int4        `json:"cover_height"`
 }
 
 func (q *Queries) CreateStory(ctx context.Context, arg CreateStoryParams) (CreateStoryRow, error) {
@@ -81,6 +97,10 @@ func (q *Queries) CreateStory(ctx context.Context, arg CreateStoryParams) (Creat
 		arg.UpdatedAt,
 		arg.IsPublished,
 		arg.PublishedAt,
+		arg.CoverObjectKey,
+		arg.CoverThumbKey,
+		arg.CoverWidth,
+		arg.CoverHeight,
 	)
 	var i CreateStoryRow
 	err := row.Scan(
@@ -95,6 +115,10 @@ func (q *Queries) CreateStory(ctx context.Context, arg CreateStoryParams) (Creat
 		&i.UpdatedAt,
 		&i.IsPublished,
 		&i.PublishedAt,
+		&i.CoverObjectKey,
+		&i.CoverThumbKey,
+		&i.CoverWidth,
+		&i.CoverHeight,
 	)
 	return i, err
 }
@@ -115,6 +139,10 @@ SELECT
   s.title,
   s.excerpt,
   s.published_at,
+  s.cover_object_key,
+  s.cover_thumb_key,
+  s.cover_width,
+  s.cover_height,
   p.minecraft_id,
   p.username
 FROM stories AS s
@@ -131,12 +159,16 @@ type GetPageOfStoriesParams struct {
 }
 
 type GetPageOfStoriesRow struct {
-	Slug        string             `json:"slug"`
-	Title       string             `json:"title"`
-	Excerpt     string             `json:"excerpt"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
-	MinecraftID pgtype.UUID        `json:"minecraft_id"`
-	Username    string             `json:"username"`
+	Slug           string             `json:"slug"`
+	Title          string             `json:"title"`
+	Excerpt        string             `json:"excerpt"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+	CoverObjectKey pgtype.Text        `json:"cover_object_key"`
+	CoverThumbKey  pgtype.Text        `json:"cover_thumb_key"`
+	CoverWidth     pgtype.Int4        `json:"cover_width"`
+	CoverHeight    pgtype.Int4        `json:"cover_height"`
+	MinecraftID    pgtype.UUID        `json:"minecraft_id"`
+	Username       string             `json:"username"`
 }
 
 func (q *Queries) GetPageOfStories(ctx context.Context, arg GetPageOfStoriesParams) ([]GetPageOfStoriesRow, error) {
@@ -153,6 +185,10 @@ func (q *Queries) GetPageOfStories(ctx context.Context, arg GetPageOfStoriesPara
 			&i.Title,
 			&i.Excerpt,
 			&i.PublishedAt,
+			&i.CoverObjectKey,
+			&i.CoverThumbKey,
+			&i.CoverWidth,
+			&i.CoverHeight,
 			&i.MinecraftID,
 			&i.Username,
 		); err != nil {
@@ -179,6 +215,69 @@ func (q *Queries) GetPublishedStoryCount(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const getStoryByIDForUpdate = `-- name: GetStoryByIDForUpdate :one
+SELECT
+  story_id,
+  author_id,
+  slug,
+  title,
+  excerpt,
+  excerpt_is_auto,
+  body,
+  is_published,
+  published_at,
+  created_at,
+  updated_at,
+  cover_object_key,
+  cover_thumb_key,
+  cover_width,
+  cover_height
+FROM stories
+WHERE story_id = $1
+FOR UPDATE
+`
+
+type GetStoryByIDForUpdateRow struct {
+	StoryID        pgtype.UUID        `json:"story_id"`
+	AuthorID       pgtype.UUID        `json:"author_id"`
+	Slug           string             `json:"slug"`
+	Title          string             `json:"title"`
+	Excerpt        string             `json:"excerpt"`
+	ExcerptIsAuto  bool               `json:"excerpt_is_auto"`
+	Body           string             `json:"body"`
+	IsPublished    bool               `json:"is_published"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	CoverObjectKey pgtype.Text        `json:"cover_object_key"`
+	CoverThumbKey  pgtype.Text        `json:"cover_thumb_key"`
+	CoverWidth     pgtype.Int4        `json:"cover_width"`
+	CoverHeight    pgtype.Int4        `json:"cover_height"`
+}
+
+func (q *Queries) GetStoryByIDForUpdate(ctx context.Context, storyID pgtype.UUID) (GetStoryByIDForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getStoryByIDForUpdate, storyID)
+	var i GetStoryByIDForUpdateRow
+	err := row.Scan(
+		&i.StoryID,
+		&i.AuthorID,
+		&i.Slug,
+		&i.Title,
+		&i.Excerpt,
+		&i.ExcerptIsAuto,
+		&i.Body,
+		&i.IsPublished,
+		&i.PublishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CoverObjectKey,
+		&i.CoverThumbKey,
+		&i.CoverWidth,
+		&i.CoverHeight,
+	)
+	return i, err
+}
+
 const getStoryBySlug = `-- name: GetStoryBySlug :one
 SELECT
   s.slug,
@@ -187,6 +286,10 @@ SELECT
   s.body,
   s.published_at,
   s.updated_at,
+  s.cover_object_key,
+  s.cover_thumb_key,
+  s.cover_width,
+  s.cover_height,
   p.minecraft_id,
   p.username
 FROM stories AS s
@@ -196,14 +299,18 @@ WHERE s.slug = $1 AND s.is_published = TRUE
 `
 
 type GetStoryBySlugRow struct {
-	Slug        string             `json:"slug"`
-	Title       string             `json:"title"`
-	Excerpt     string             `json:"excerpt"`
-	Body        string             `json:"body"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	MinecraftID pgtype.UUID        `json:"minecraft_id"`
-	Username    string             `json:"username"`
+	Slug           string             `json:"slug"`
+	Title          string             `json:"title"`
+	Excerpt        string             `json:"excerpt"`
+	Body           string             `json:"body"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	CoverObjectKey pgtype.Text        `json:"cover_object_key"`
+	CoverThumbKey  pgtype.Text        `json:"cover_thumb_key"`
+	CoverWidth     pgtype.Int4        `json:"cover_width"`
+	CoverHeight    pgtype.Int4        `json:"cover_height"`
+	MinecraftID    pgtype.UUID        `json:"minecraft_id"`
+	Username       string             `json:"username"`
 }
 
 func (q *Queries) GetStoryBySlug(ctx context.Context, slug string) (GetStoryBySlugRow, error) {
@@ -216,6 +323,10 @@ func (q *Queries) GetStoryBySlug(ctx context.Context, slug string) (GetStoryBySl
 		&i.Body,
 		&i.PublishedAt,
 		&i.UpdatedAt,
+		&i.CoverObjectKey,
+		&i.CoverThumbKey,
+		&i.CoverWidth,
+		&i.CoverHeight,
 		&i.MinecraftID,
 		&i.Username,
 	)
@@ -235,6 +346,10 @@ SELECT
   s.published_at,
   s.created_at,
   s.updated_at,
+  s.cover_object_key,
+  s.cover_thumb_key,
+  s.cover_width,
+  s.cover_height,
   p.minecraft_id,
   p.username
 FROM stories AS s
@@ -244,19 +359,23 @@ WHERE s.slug = $1
 `
 
 type GetStoryBySlugAnyStatusRow struct {
-	StoryID       pgtype.UUID        `json:"story_id"`
-	AuthorID      pgtype.UUID        `json:"author_id"`
-	Slug          string             `json:"slug"`
-	Title         string             `json:"title"`
-	Excerpt       string             `json:"excerpt"`
-	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
-	Body          string             `json:"body"`
-	IsPublished   bool               `json:"is_published"`
-	PublishedAt   pgtype.Timestamptz `json:"published_at"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	MinecraftID   pgtype.UUID        `json:"minecraft_id"`
-	Username      string             `json:"username"`
+	StoryID        pgtype.UUID        `json:"story_id"`
+	AuthorID       pgtype.UUID        `json:"author_id"`
+	Slug           string             `json:"slug"`
+	Title          string             `json:"title"`
+	Excerpt        string             `json:"excerpt"`
+	ExcerptIsAuto  bool               `json:"excerpt_is_auto"`
+	Body           string             `json:"body"`
+	IsPublished    bool               `json:"is_published"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	CoverObjectKey pgtype.Text        `json:"cover_object_key"`
+	CoverThumbKey  pgtype.Text        `json:"cover_thumb_key"`
+	CoverWidth     pgtype.Int4        `json:"cover_width"`
+	CoverHeight    pgtype.Int4        `json:"cover_height"`
+	MinecraftID    pgtype.UUID        `json:"minecraft_id"`
+	Username       string             `json:"username"`
 }
 
 func (q *Queries) GetStoryBySlugAnyStatus(ctx context.Context, slug string) (GetStoryBySlugAnyStatusRow, error) {
@@ -274,6 +393,10 @@ func (q *Queries) GetStoryBySlugAnyStatus(ctx context.Context, slug string) (Get
 		&i.PublishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CoverObjectKey,
+		&i.CoverThumbKey,
+		&i.CoverWidth,
+		&i.CoverHeight,
 		&i.MinecraftID,
 		&i.Username,
 	)
@@ -291,6 +414,10 @@ SELECT
   s.published_at,
   s.created_at,
   s.updated_at,
+  s.cover_object_key,
+  s.cover_thumb_key,
+  s.cover_width,
+  s.cover_height,
   p.minecraft_id,
   p.username
 FROM stories AS s
@@ -301,17 +428,21 @@ ORDER BY s.updated_at DESC, s.story_id DESC
 `
 
 type ListStoriesByAuthorRow struct {
-	StoryID     pgtype.UUID        `json:"story_id"`
-	AuthorID    pgtype.UUID        `json:"author_id"`
-	Slug        string             `json:"slug"`
-	Title       string             `json:"title"`
-	Excerpt     string             `json:"excerpt"`
-	IsPublished bool               `json:"is_published"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	MinecraftID pgtype.UUID        `json:"minecraft_id"`
-	Username    string             `json:"username"`
+	StoryID        pgtype.UUID        `json:"story_id"`
+	AuthorID       pgtype.UUID        `json:"author_id"`
+	Slug           string             `json:"slug"`
+	Title          string             `json:"title"`
+	Excerpt        string             `json:"excerpt"`
+	IsPublished    bool               `json:"is_published"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	CoverObjectKey pgtype.Text        `json:"cover_object_key"`
+	CoverThumbKey  pgtype.Text        `json:"cover_thumb_key"`
+	CoverWidth     pgtype.Int4        `json:"cover_width"`
+	CoverHeight    pgtype.Int4        `json:"cover_height"`
+	MinecraftID    pgtype.UUID        `json:"minecraft_id"`
+	Username       string             `json:"username"`
 }
 
 func (q *Queries) ListStoriesByAuthor(ctx context.Context, authorID pgtype.UUID) ([]ListStoriesByAuthorRow, error) {
@@ -333,6 +464,10 @@ func (q *Queries) ListStoriesByAuthor(ctx context.Context, authorID pgtype.UUID)
 			&i.PublishedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.CoverObjectKey,
+			&i.CoverThumbKey,
+			&i.CoverWidth,
+			&i.CoverHeight,
 			&i.MinecraftID,
 			&i.Username,
 		); err != nil {
@@ -370,7 +505,11 @@ SET
   excerpt_is_auto = $5,
   is_published = $6,
   published_at = $7,
-  updated_at = $8
+  updated_at = $8,
+  cover_object_key = $9,
+  cover_thumb_key = $10,
+  cover_width = $11,
+  cover_height = $12
 WHERE story_id = $1
 RETURNING
   story_id,
@@ -383,32 +522,44 @@ RETURNING
   created_at,
   updated_at,
   is_published,
-  published_at
+  published_at,
+  cover_object_key,
+  cover_thumb_key,
+  cover_width,
+  cover_height
 `
 
 type UpdateStoryParams struct {
-	StoryID       pgtype.UUID        `json:"story_id"`
-	Title         string             `json:"title"`
-	Body          string             `json:"body"`
-	Excerpt       string             `json:"excerpt"`
-	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
-	IsPublished   bool               `json:"is_published"`
-	PublishedAt   pgtype.Timestamptz `json:"published_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	StoryID        pgtype.UUID        `json:"story_id"`
+	Title          string             `json:"title"`
+	Body           string             `json:"body"`
+	Excerpt        string             `json:"excerpt"`
+	ExcerptIsAuto  bool               `json:"excerpt_is_auto"`
+	IsPublished    bool               `json:"is_published"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	CoverObjectKey pgtype.Text        `json:"cover_object_key"`
+	CoverThumbKey  pgtype.Text        `json:"cover_thumb_key"`
+	CoverWidth     pgtype.Int4        `json:"cover_width"`
+	CoverHeight    pgtype.Int4        `json:"cover_height"`
 }
 
 type UpdateStoryRow struct {
-	StoryID       pgtype.UUID        `json:"story_id"`
-	AuthorID      pgtype.UUID        `json:"author_id"`
-	Title         string             `json:"title"`
-	Body          string             `json:"body"`
-	Excerpt       string             `json:"excerpt"`
-	ExcerptIsAuto bool               `json:"excerpt_is_auto"`
-	Slug          string             `json:"slug"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	IsPublished   bool               `json:"is_published"`
-	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+	StoryID        pgtype.UUID        `json:"story_id"`
+	AuthorID       pgtype.UUID        `json:"author_id"`
+	Title          string             `json:"title"`
+	Body           string             `json:"body"`
+	Excerpt        string             `json:"excerpt"`
+	ExcerptIsAuto  bool               `json:"excerpt_is_auto"`
+	Slug           string             `json:"slug"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	IsPublished    bool               `json:"is_published"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+	CoverObjectKey pgtype.Text        `json:"cover_object_key"`
+	CoverThumbKey  pgtype.Text        `json:"cover_thumb_key"`
+	CoverWidth     pgtype.Int4        `json:"cover_width"`
+	CoverHeight    pgtype.Int4        `json:"cover_height"`
 }
 
 func (q *Queries) UpdateStory(ctx context.Context, arg UpdateStoryParams) (UpdateStoryRow, error) {
@@ -421,6 +572,10 @@ func (q *Queries) UpdateStory(ctx context.Context, arg UpdateStoryParams) (Updat
 		arg.IsPublished,
 		arg.PublishedAt,
 		arg.UpdatedAt,
+		arg.CoverObjectKey,
+		arg.CoverThumbKey,
+		arg.CoverWidth,
+		arg.CoverHeight,
 	)
 	var i UpdateStoryRow
 	err := row.Scan(
@@ -435,6 +590,10 @@ func (q *Queries) UpdateStory(ctx context.Context, arg UpdateStoryParams) (Updat
 		&i.UpdatedAt,
 		&i.IsPublished,
 		&i.PublishedAt,
+		&i.CoverObjectKey,
+		&i.CoverThumbKey,
+		&i.CoverWidth,
+		&i.CoverHeight,
 	)
 	return i, err
 }

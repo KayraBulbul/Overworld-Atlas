@@ -3,10 +3,11 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { siteContent } from '../content/siteContent'
 import { MapPage } from './MapPage'
-import { ScreenshotsPage } from './ScreenshotsPage'
 
-function renderPage(page: React.ReactNode) {
-  return render(<MemoryRouter>{page}</MemoryRouter>)
+function renderPage(page: React.ReactNode, initialEntries = ['/map']) {
+  return render(
+    <MemoryRouter initialEntries={initialEntries}>{page}</MemoryRouter>,
+  )
 }
 
 describe('public preview pages', () => {
@@ -44,6 +45,25 @@ describe('public preview pages', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('focuses BlueMap on query coordinates when x and z params are provided', () => {
+    const { container } = renderPage(
+      <MapPage blueMapUrl="https://map.overworldatlas.example/" />,
+      ['/map?x=-1129&y=119&z=1030'],
+    )
+
+    const expectedUrl =
+      'https://map.overworldatlas.example/#updatedgs:-1129:119:1030:250:0:0:0:0:perspective'
+    const iframe = container.querySelector('iframe')
+    expect(iframe).toHaveAttribute('src', expectedUrl)
+    expect(
+      screen.getByText(/focused on overworld coordinates/i),
+    ).toHaveTextContent('-1129, 119, 1030')
+    expect(screen.getByRole('link', { name: 'Reset view' })).toHaveAttribute(
+      'href',
+      '/map',
+    )
+  })
+
   it('shows a non-blocking slow-load notice if the map iframe takes too long', () => {
     vi.useFakeTimers()
     try {
@@ -63,11 +83,5 @@ describe('public preview pages', () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-
-  it('shows the complete screenshot fixture gallery', () => {
-    renderPage(<ScreenshotsPage />)
-
-    expect(screen.getAllByTestId('screenshot-entry')).toHaveLength(6)
   })
 })

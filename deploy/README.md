@@ -20,6 +20,8 @@ Connect this GitHub repository to **Cloudflare Workers & Pages → Create applic
   - `NODE_VERSION=22` (also pinned in `web/.nvmrc`)
   - `VITE_API_BASE_URL=https://api.<SITE_DOMAIN>/api/v1` (required on Cloudflare builds — must use `https://`)
   - `VITE_BLUEMAP_URL=https://map.<SITE_DOMAIN>/`
+  - `VITE_MEDIA_BASE_URL=https://media.<SITE_DOMAIN>` (Phase 7 R2 custom media domain — allowed in CSP `img-src`)
+  - `VITE_R2_UPLOAD_ORIGIN=https://<ACCOUNT_ID>.r2.cloudflarestorage.com` (Phase 7 R2 S3 endpoint origin — allowed in CSP `connect-src` for direct browser presigned `PUT`s)
 - Bind custom domain `<SITE_DOMAIN>` under **Settings → Domains & Routes**.
 
 During `vite build`, `web/vite.config.ts` automatically generates `dist/_headers` (honored natively by Workers Static Assets) with immutable caching for hashed `/assets/*`, 30-day caching for `/fonts/*`, and a strict CSP (zero `'unsafe-inline'`, locked to the exact `VITE_API_BASE_URL` and `VITE_BLUEMAP_URL` origins).
@@ -96,3 +98,23 @@ docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod up -d api
     | docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod exec -T postgres \
         psql -U overworld_atlas -d overworld_atlas
   ```
+
+## 6. Phase 7 Cloudflare R2 Media Bucket Setup
+
+Create a dedicated Cloudflare R2 bucket (separate from any private `postgres-backups` bucket) for public `/screenshots` and optional story cover images:
+
+1. **Custom Domain:** Under R2 bucket **Settings → Custom Domains**, connect `media.<SITE_DOMAIN>` (HTTPS, global Cloudflare CDN caching).
+2. **CORS Policy:** Under R2 bucket **Settings → CORS Policy**, add:
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://<SITE_DOMAIN>", "http://localhost:5173"],
+       "AllowedMethods": ["PUT", "GET", "HEAD"],
+       "AllowedHeaders": ["Content-Type", "Cache-Control"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+3. **API Token:** Create an R2 API Token with **Object Read & Write** scoped only to this media bucket, and set `R2_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_PUBLIC_BASE_URL=https://media.<SITE_DOMAIN>` in `deploy/.env.prod`.
+4. **Frontend CSP:** Set `VITE_MEDIA_BASE_URL=https://media.<SITE_DOMAIN>` and `VITE_R2_UPLOAD_ORIGIN=https://<ACCOUNT_ID>.r2.cloudflarestorage.com` in Cloudflare Workers/Pages build environment variables so generated `_headers` permits both media display (`img-src`) and direct presigned uploads (`connect-src`).
+5. **Lifecycle Rule (recommended):** Add an R2 bucket Object Lifecycle Rule targeting prefix `staging/` to auto-delete objects after 1 day as defense-in-depth alongside the Go API sweeper, and optionally block `/staging/*` via a Cloudflare WAF Custom Rule on `media.<SITE_DOMAIN>`.

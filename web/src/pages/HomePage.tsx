@@ -11,9 +11,10 @@ import { BlueMapFrame } from '../components/content/BlueMapFrame'
 import { ContentState } from '../components/content/ContentState'
 import { MapPreview } from '../components/content/MapPreview'
 import { CopyServerAddressButton } from '../components/server/CopyServerAddressButton'
-import { screenshots, siteContent } from '../content/siteContent'
+import { siteContent } from '../content/siteContent'
 import { useAccessPreview } from '../features/access/accessContext'
 import { useEvents } from '../features/events/useEvents'
+import { useScreenshots } from '../features/screenshots/useScreenshots'
 import { PlayerHead } from '../features/server-status/PlayerHead'
 import { getServerStatusPresentation } from '../features/server-status/serverStatusPresentation'
 import { useServerStatus } from '../features/server-status/useServerStatus'
@@ -40,6 +41,7 @@ export function HomePage({
     page: 1,
     pageSize: 1,
   })
+  const screenshotsQuery = useScreenshots({ page: 1, pageSize: 4 })
 
   const status = getServerStatusPresentation(
     statusQuery.data,
@@ -52,6 +54,7 @@ export function HomePage({
   const onlinePlayers = status.confirmedPlayers.slice(0, 4)
   const recentStories = storiesQuery.data?.stories ?? []
   const featuredEvent = nextEventQuery.data?.events[0] ?? null
+  const recentScreenshots = screenshotsQuery.data?.screenshots ?? []
 
   return (
     <div>
@@ -409,26 +412,69 @@ export function HomePage({
             titleId="screenshots-title"
             anchorId="screenshots"
           />
-          <div className="screenshot-preview-grid">
-            {screenshots.slice(0, 4).map((screenshot) => (
-              <article className="screenshot-preview" key={screenshot.id}>
-                <div
-                  className="screenshot-artwork"
-                  data-tone={screenshot.tone}
-                  role="img"
-                  aria-label={screenshot.alt}
+          <div
+            className="screenshot-preview-grid"
+            aria-busy={screenshotsQuery.isPending ? true : undefined}
+          >
+            {screenshotsQuery.isPending ? (
+              <p className="home-feed-empty home-screenshots-state">
+                Loading recent screenshots from the gallery...
+              </p>
+            ) : screenshotsQuery.isError && !screenshotsQuery.data ? (
+              <div className="home-screenshots-state">
+                <ContentState
+                  kind="error"
+                  title="Screenshots unavailable"
+                  message="We could not load recent screenshots right now."
+                  actionLabel="Try again"
+                  onAction={() => void screenshotsQuery.refetch()}
                 />
-                <div>
-                  <h3>{screenshot.title}</h3>
-                  <p>
-                    {screenshot.contributor} /{' '}
-                    <time dateTime={screenshot.capturedAt}>
-                      {screenshot.dateLabel}
-                    </time>
-                  </p>
-                </div>
-              </article>
-            ))}
+              </div>
+            ) : recentScreenshots.length === 0 ? (
+              <p className="home-feed-empty home-screenshots-state">
+                No screenshots have been shared yet.
+              </p>
+            ) : (
+              recentScreenshots.map((screenshot) => (
+                <article
+                  className="screenshot-preview"
+                  data-testid="home-screenshot-entry"
+                  key={screenshot.id}
+                >
+                  <Link
+                    className="screenshot-preview-link"
+                    to={`/screenshots?view=${encodeURIComponent(screenshot.id)}`}
+                  >
+                    <div className="screenshot-media-frame screenshot-preview-frame">
+                      <img
+                        className="screenshot-media-img"
+                        src={screenshot.thumbUrl}
+                        width={screenshot.width}
+                        height={screenshot.height}
+                        loading="lazy"
+                        decoding="async"
+                        alt={screenshot.title}
+                      />
+                    </div>
+                    <div>
+                      <h3>{screenshot.title}</h3>
+                      <p className="screenshot-preview-byline">
+                        <PlayerHead
+                          uuid={screenshot.uploader.minecraftId}
+                          className="screenshot-uploader-head"
+                        />
+                        <span>
+                          {screenshot.uploader.username} /{' '}
+                          <time dateTime={screenshot.takenAt}>
+                            {formatStoryDate(screenshot.takenAt)}
+                          </time>
+                        </span>
+                      </p>
+                    </div>
+                  </Link>
+                </article>
+              ))
+            )}
           </div>
         </div>
       </section>
