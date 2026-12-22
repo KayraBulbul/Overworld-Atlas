@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { resolveSecureBlueMapUrl } from '../api/blueMap'
@@ -16,9 +15,9 @@ import { useAccessPreview } from '../features/access/accessContext'
 import { useEvents } from '../features/events/useEvents'
 import { useScreenshots } from '../features/screenshots/useScreenshots'
 import { PlayerHead } from '../features/server-status/PlayerHead'
-import { getServerStatusPresentation } from '../features/server-status/serverStatusPresentation'
 import { useServerStatus } from '../features/server-status/useServerStatus'
-import { prefetchStory, useStories } from '../features/stories/useStories'
+import { StoryLink } from '../features/stories/StoryLink'
+import { useStories } from '../features/stories/useStories'
 
 type HomePageProps = {
   blueMapUrl?: string
@@ -27,30 +26,17 @@ type HomePageProps = {
 export function HomePage({
   blueMapUrl = import.meta.env.VITE_BLUEMAP_URL,
 }: HomePageProps = {}) {
-  const queryClient = useQueryClient()
   const { openJoinPreview } = useAccessPreview()
   const liveMapUrl = resolveSecureBlueMapUrl(
     blueMapUrl,
     siteContent.server.blueMapHomeHash,
   )
   const [isLiveMapActive, setIsLiveMapActive] = useState(false)
-  const statusQuery = useServerStatus()
-  const storiesQuery = useStories({ page: 1, pageSize: 3 })
-  const nextEventQuery = useEvents({
-    status: 'upcoming',
-    page: 1,
-    pageSize: 1,
-  })
-  const screenshotsQuery = useScreenshots({ page: 1, pageSize: 4 })
+  const { status, isPending: isStatusPending } = useServerStatus()
+  const storiesQuery = useStories({ pageSize: 3 })
+  const nextEventQuery = useEvents({ pageSize: 1 })
+  const screenshotsQuery = useScreenshots({ pageSize: 4 })
 
-  const status = getServerStatusPresentation(
-    statusQuery.data,
-    statusQuery.isPending
-      ? 'loading'
-      : statusQuery.isError && !statusQuery.data
-        ? 'error'
-        : 'success',
-  )
   const onlinePlayers = status.confirmedPlayers.slice(0, 4)
   const recentStories = storiesQuery.data?.stories ?? []
   const featuredEvent = nextEventQuery.data?.events[0] ?? null
@@ -141,7 +127,7 @@ export function HomePage({
           </div>
           <div
             className="player-preview-grid"
-            aria-busy={statusQuery.isPending ? true : undefined}
+            aria-busy={isStatusPending ? true : undefined}
           >
             {onlinePlayers.map((player) => (
               <article
@@ -194,7 +180,7 @@ export function HomePage({
                 {isLiveMapActive ? (
                   <BlueMapFrame
                     src={liveMapUrl}
-                    variant="vantage"
+                    isVantage
                     title="Live world map preview"
                   />
                 ) : (
@@ -290,16 +276,12 @@ export function HomePage({
                         </time>
                       </p>
                       <h3>
-                        <Link
+                        <StoryLink
                           className="editorial-heading-link"
-                          to={`/stories/${encodeURIComponent(story.slug)}`}
-                          onMouseEnter={() =>
-                            prefetchStory(queryClient, story.slug)
-                          }
-                          onFocus={() => prefetchStory(queryClient, story.slug)}
+                          slug={story.slug}
                         >
                           {story.title}
-                        </Link>
+                        </StoryLink>
                       </h3>
                       <p>{story.excerpt}</p>
                     </div>

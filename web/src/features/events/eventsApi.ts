@@ -46,30 +46,24 @@ export type EventWritePayload = {
 export function fetchEvents(
   { status = 'upcoming', page = 1, pageSize = 12 }: FetchEventsParams = {},
   signal?: AbortSignal,
-): Promise<EventsPage> {
+) {
   const params = new URLSearchParams({
     status,
     page: String(page),
     page_size: String(pageSize),
   })
-  return fetchApi<EventsPage>(`/events?${params.toString()}`, signal)
+  return fetchApi<EventsPage>(`/events?${params}`, signal)
 }
 
-export function fetchEventBySlug(
-  slug: string,
-  signal?: AbortSignal,
-): Promise<EventDetail> {
+export function fetchEventBySlug(slug: string, signal?: AbortSignal) {
   return fetchApi<EventDetail>(`/events/${encodeURIComponent(slug)}`, signal)
 }
 
-export function createEvent(payload: EventWritePayload): Promise<EventDetail> {
+export function createEvent(payload: EventWritePayload) {
   return mutateApi<EventDetail>('/events', 'POST', payload)
 }
 
-export function updateEvent(
-  slug: string,
-  payload: EventWritePayload,
-): Promise<EventDetail> {
+export function updateEvent(slug: string, payload: EventWritePayload) {
   return mutateApi<EventDetail>(
     `/events/${encodeURIComponent(slug)}`,
     'PATCH',
@@ -77,6 +71,6 @@ export function updateEvent(
   )
 }
 
-export function deleteEvent(slug: string): Promise<void> {
-  return mutateApi<void>(`/events/${encodeURIComponent(slug)}`, 'DELETE')
+export function deleteEvent(slug: string) {
+  return mutateApi(`/events/${encodeURIComponent(slug)}`, 'DELETE')
 }

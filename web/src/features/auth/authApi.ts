@@ -9,6 +9,12 @@ import type { Theme } from '../theme/themeContext'
 
 export type UserRole = 'applicant' | 'member' | 'admin'
 
+export const roleLabels: Record<UserRole, string> = {
+  applicant: 'Applicant',
+  member: 'Member',
+  admin: 'Admin',
+}
+
 export type AccountPlayer = PlayerProfile & {
   playerId: string
 }
@@ -89,64 +95,53 @@ export function discordLoginUrl(nextPath = '/account'): string {
   return `${apiBaseUrl()}/auth/discord/login?next=${encodeURIComponent(safeNext)}`
 }
 
-export function fetchCurrentUser(
-  signal?: AbortSignal,
-): Promise<AuthMeResponse> {
+export function fetchCurrentUser(signal?: AbortSignal) {
   return fetchApi<AuthMeResponse>('/auth/me', signal)
 }
 
-export function logoutSession(): Promise<void> {
-  return mutateApi<void>('/auth/logout', 'POST')
+export function logoutSession() {
+  return mutateApi('/auth/logout', 'POST')
 }
 
-export function updateAccountPreferences(
-  themePreference: Theme | null,
-): Promise<{ user: AuthUser }> {
+export function updateAccountPreferences(themePreference: Theme) {
   return mutateApi<{ user: AuthUser }>('/account/preferences', 'PATCH', {
     themePreference,
   })
 }
 
-export function linkAccountMinecraft(
-  minecraftUsername: string,
-): Promise<{ user: AuthUser }> {
+export function linkAccountMinecraft(minecraftUsername: string) {
   return mutateApi<{ user: AuthUser }>('/account/minecraft', 'POST', {
     minecraftUsername,
   })
 }
 
-export function unlinkAccountMinecraft(): Promise<{ user: AuthUser }> {
+export function unlinkAccountMinecraft() {
   return mutateApi<{ user: AuthUser }>('/account/minecraft', 'DELETE')
 }
 
-export function fetchAccountStories(
-  signal?: AbortSignal,
-): Promise<{ stories: AccountStoryItem[] }> {
+export function fetchAccountStories(signal?: AbortSignal) {
   return fetchApi<{ stories: AccountStoryItem[] }>('/account/stories', signal)
 }
 
-export function fetchAccountEvents(
-  signal?: AbortSignal,
-): Promise<{ events: AccountEventItem[] }> {
+export function fetchAccountEvents(signal?: AbortSignal) {
   return fetchApi<{ events: AccountEventItem[] }>('/account/events', signal)
 }
 
-export function fetchAdminMembers(
-  signal?: AbortSignal,
-): Promise<AdminMembersResponse> {
+export function fetchAdminMembers(signal?: AbortSignal) {
   return fetchApi<AdminMembersResponse>('/admin/members', signal)
 }
 
-export function createAdminMember(
-  payload: AdminCreateMemberPayload,
-): Promise<{ member: AuthUser }> {
+export function createAdminMember(payload: AdminCreateMemberPayload) {
   return mutateApi<{ member: AuthUser }>('/admin/members', 'POST', payload)
 }
 
-export function updateAdminMember(
-  userId: string,
-  payload: AdminUpdateMemberPayload,
-): Promise<{ member: AuthUser }> {
+export function updateAdminMember({
+  userId,
+  payload,
+}: {
+  userId: string
+  payload: AdminUpdateMemberPayload
+}) {
   return mutateApi<{ member: AuthUser }>(
     `/admin/members/${encodeURIComponent(userId)}`,
     'PATCH',

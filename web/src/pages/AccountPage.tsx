@@ -1,14 +1,18 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ApiError } from '../api/client'
+import { describeError } from '../api/client'
 import {
   formatEventShortDate,
   formatEventTimeRange,
   formatStoryDate,
 } from '../api/dateTime'
+import { AccountGate } from '../components/content/AccountGate'
 import { ConfirmDialog } from '../components/content/ConfirmDialog'
 import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
+import { FormError } from '../components/forms/FormFeedback'
+import { TextField } from '../components/forms/TextField'
+import { ToggleButton } from '../components/forms/ToggleButton'
 import { AccessDialog } from '../features/access/AccessDialog'
 import { useAccessPreview } from '../features/access/accessContext'
 import type {
@@ -20,7 +24,7 @@ import {
   useAdminApplications,
   useWithdrawApplication,
 } from '../features/applications/useApplications'
-import { discordLoginUrl, type UserRole } from '../features/auth/authApi'
+import { discordLoginUrl, roleLabels } from '../features/auth/authApi'
 import { useAuth } from '../features/auth/authContext'
 import {
   useAccountEvents,
@@ -37,12 +41,6 @@ import {
 import { PlayerHead } from '../features/server-status/PlayerHead'
 import { useDeleteStory } from '../features/stories/useStories'
 import { useTheme } from '../features/theme/themeContext'
-
-const roleLabels: Record<UserRole, string> = {
-  applicant: 'Applicant',
-  member: 'Member',
-  admin: 'Admin',
-}
 
 const applicationStatusLabels: Record<ApplicationStatus, string> = {
   pending: 'Pending review',
@@ -64,12 +62,12 @@ function describeApplicationNotice(code: string): string | null {
   }
 }
 
-type PendingDelete =
-  | { kind: 'story'; slug: string; title: string }
-  | { kind: 'event'; slug: string; title: string }
-  | { kind: 'screenshot'; id: string; title: string }
-  | { kind: 'withdraw'; applicationId: string; minecraftUsername: string }
-  | null
+type PendingAction = {
+  title: string
+  description: string
+  confirmLabel: string
+  run: () => Promise<unknown>
+}
 
 export function AccountPage() {
   const navigate = useNavigate()
@@ -84,7 +82,7 @@ export function AccountPage() {
   const deleteStoryMutation = useDeleteStory()
   const deleteEventMutation = useDeleteEvent()
   const deleteScreenshotMutation = useDeleteScreenshot()
-  const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null)
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
   const [linkDialogOpen, setLinkDialogOpen] = useState(false)
   const [linkUsername, setLinkUsername] = useState('')
   const [linkError, setLinkError] = useState<string | null>(null)
@@ -107,17 +105,36 @@ export function AccountPage() {
     setSearchParams(next, { replace: true })
   }, [noticeParam, searchParams, setSearchParams])
 
+  const displayName = user?.discordGlobalName ?? user?.discordUsername ?? ''
   const isMemberOrAdmin = user?.role === 'member' || user?.role === 'admin'
   const isApplicant = user?.role === 'applicant'
   const isAdmin = user?.role === 'admin'
 
-  const storiesQuery = useAccountStories(Boolean(isMemberOrAdmin))
-  const eventsQuery = useAccountEvents(Boolean(isMemberOrAdmin))
-  const screenshotsQuery = useAccountScreenshots(Boolean(isMemberOrAdmin))
-  const applicationsQuery = useAccountApplications(Boolean(isApplicant))
-  const adminPendingQuery = useAdminApplications('pending', Boolean(isAdmin))
+  const storiesQuery = useAccountStories(isMemberOrAdmin)
+  const eventsQuery = useAccountEvents(isMemberOrAdmin)
+  const screenshotsQuery = useAccountScreenshots(isMemberOrAdmin)
+  const applicationsQuery = useAccountApplications(isApplicant)
+  const adminPendingQuery = useAdminApplications('pending', isAdmin)
 
-  const latestApplication = applicationsQuery.data?.latest ?? null
+  const pendingCount = adminPendingQuery.data?.pendingCount ?? 0
+
+  function requestDelete(
+    kind: string,
+    title: string,
+    run: () => Promise<unknown>,
+  ) {
+    setPendingAction({
+      title: `Delete ${kind}?`,
+      description: `Permanently delete "${title}"? This action cannot be undone.`,
+      confirmLabel: 'Delete permanently',
+      run,
+    })
+  }
+
+  function closeLinkDialog() {
+    setLinkDialogOpen(false)
+    setLinkError(null)
+  }
 
   async function handleLogout() {
     setActionError(null)
@@ -126,9 +143,7 @@ export function AccountPage() {
       void navigate('/')
     } catch (error) {
       setActionError(
-        error instanceof ApiError
-          ? error.message
-          : 'Unable to log out right now. Please try again.',
+        describeError(error, 'Unable to log out right now. Please try again.'),
       )
     }
   }
@@ -143,14 +158,14 @@ export function AccountPage() {
     }
     try {
       await linkMinecraftMutation.mutateAsync(trimmed)
-      setLinkDialogOpen(false)
+      closeLinkDialog()
       setLinkUsername('')
-      setLinkError(null)
     } catch (error) {
       setLinkError(
-        error instanceof ApiError
-          ? error.message
-          : 'Unable to link your Minecraft account right now.',
+        describeError(
+          error,
+          'Unable to link your Minecraft account right now.',
+        ),
       )
     }
   }
@@ -161,34 +176,25 @@ export function AccountPage() {
       await unlinkMinecraftMutation.mutateAsync()
     } catch (error) {
       setActionError(
-        error instanceof ApiError
-          ? error.message
-          : 'Unable to unlink your Minecraft account right now.',
+        describeError(
+          error,
+          'Unable to unlink your Minecraft account right now.',
+        ),
       )
     }
   }
 
-  async function handleConfirmDelete() {
-    if (!pendingDelete) {
+  async function handleConfirmAction() {
+    if (!pendingAction) {
       return
     }
     setActionError(null)
     try {
-      if (pendingDelete.kind === 'story') {
-        await deleteStoryMutation.mutateAsync(pendingDelete.slug)
-      } else if (pendingDelete.kind === 'event') {
-        await deleteEventMutation.mutateAsync(pendingDelete.slug)
-      } else if (pendingDelete.kind === 'screenshot') {
-        await deleteScreenshotMutation.mutateAsync(pendingDelete.id)
-      } else {
-        await withdrawMutation.mutateAsync(pendingDelete.applicationId)
-      }
-      setPendingDelete(null)
+      await pendingAction.run()
+      setPendingAction(null)
     } catch (error) {
       setActionError(
-        error instanceof ApiError
-          ? error.message
-          : 'Unable to complete this action right now.',
+        describeError(error, 'Unable to complete this action right now.'),
       )
     }
   }
@@ -212,29 +218,25 @@ export function AccountPage() {
             message="Verifying your Overworld Atlas account."
           />
         ) : !user ? (
-          <div className="account-gate">
-            <p className="eyebrow">Member sign-in</p>
-            <h2>Sign in with Discord to view your account</h2>
-            <p>
-              Normal Discord login restores an existing community account. It
-              never creates or submits a new server application.
-            </p>
-            <div className="account-gate-actions">
-              <a
-                className="discord-login-button"
-                href={discordLoginUrl('/account')}
-              >
-                Log In with Discord
-              </a>
-              <button
-                className="secondary-button"
-                type="button"
-                onClick={() => openJoinPreview()}
-              >
-                Request Access (Join)
-              </button>
-            </div>
-          </div>
+          <AccountGate
+            eyebrow="Member sign-in"
+            title="Sign in with Discord to view your account"
+            message="Normal Discord login restores an existing community account. It never creates or submits a new server application."
+          >
+            <a
+              className="discord-login-button"
+              href={discordLoginUrl('/account')}
+            >
+              Log In with Discord
+            </a>
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={() => openJoinPreview()}
+            >
+              Request Access (Join)
+            </button>
+          </AccountGate>
         ) : (
           <div className="account-stack">
             {applicationNotice ? (
@@ -245,15 +247,16 @@ export function AccountPage() {
 
             {isApplicant ? (
               <ApplicantStatusCard
-                application={latestApplication}
+                application={applicationsQuery.data?.latest ?? null}
                 isPending={applicationsQuery.isPending}
                 isError={applicationsQuery.isError}
                 onOpenJoin={() => openJoinPreview()}
                 onRequestWithdraw={(app) =>
-                  setPendingDelete({
-                    kind: 'withdraw',
-                    applicationId: app.applicationId,
-                    minecraftUsername: app.minecraftUsername,
+                  setPendingAction({
+                    title: 'Withdraw application?',
+                    description: `Withdraw your pending whitelist application for "${app.minecraftUsername}"? You can submit a new application right away.`,
+                    confirmLabel: 'Withdraw application',
+                    run: () => withdrawMutation.mutateAsync(app.applicationId),
                   })
                 }
               />
@@ -269,7 +272,7 @@ export function AccountPage() {
                     <img
                       className="discord-avatar"
                       src={user.discordAvatarUrl}
-                      alt={`${user.discordGlobalName ?? user.discordUsername} Discord avatar`}
+                      alt={`${displayName} Discord avatar`}
                       width={56}
                       height={56}
                     />
@@ -278,16 +281,12 @@ export function AccountPage() {
                       className="discord-avatar discord-avatar-fallback"
                       aria-hidden="true"
                     >
-                      {(user.discordGlobalName ?? user.discordUsername)
-                        .slice(0, 1)
-                        .toUpperCase()}
+                      {displayName.slice(0, 1).toUpperCase()}
                     </span>
                   )}
                   <div className="account-identity-details">
                     <p className="eyebrow">Discord account</p>
-                    <h2 id="account-identity-heading">
-                      {user.discordGlobalName ?? user.discordUsername}
-                    </h2>
+                    <h2 id="account-identity-heading">{displayName}</h2>
                     <div className="account-identity-meta">
                       <p className="account-subtext">@{user.discordUsername}</p>
                       <span className="role-badge" data-role={user.role}>
@@ -361,34 +360,24 @@ export function AccountPage() {
                     role="group"
                     aria-label="Account theme preference"
                   >
-                    <button
-                      className="secondary-button"
-                      type="button"
-                      aria-pressed={theme === 'light'}
-                      data-active={theme === 'light'}
+                    <ToggleButton
+                      pressed={theme === 'light'}
                       onClick={() => setTheme('light')}
                     >
                       Light paper
-                    </button>
-                    <button
-                      className="secondary-button"
-                      type="button"
-                      aria-pressed={theme === 'dark'}
-                      data-active={theme === 'dark'}
+                    </ToggleButton>
+                    <ToggleButton
+                      pressed={theme === 'dark'}
                       onClick={() => setTheme('dark')}
                     >
                       Dark charcoal
-                    </button>
+                    </ToggleButton>
                   </div>
                 </div>
               </div>
             </section>
 
-            {actionError ? (
-              <p className="form-error" role="alert">
-                {actionError}
-              </p>
-            ) : null}
+            <FormError message={actionError} />
 
             {isAdmin ? (
               <section
@@ -404,9 +393,7 @@ export function AccountPage() {
                   </div>
                   <Link className="primary-button" to="/admin">
                     Open Admin Queue
-                    {(adminPendingQuery.data?.pendingCount ?? 0) > 0
-                      ? ` (${adminPendingQuery.data?.pendingCount})`
-                      : ''}
+                    {pendingCount > 0 ? ` (${pendingCount})` : ''}
                   </Link>
                 </div>
                 <p className="account-subtext">
@@ -419,289 +406,162 @@ export function AccountPage() {
 
             {isMemberOrAdmin ? (
               <>
-                <section
-                  className="account-card"
-                  aria-labelledby="my-stories-heading"
+                <AccountContentSection
+                  noun="stories"
+                  eyebrow="Field notes"
+                  createPath="/stories/new"
+                  createLabel="Write a story"
+                  lockedMessage="Link your Minecraft player profile above to write and publish stories."
+                  emptyMessage="You have not written any stories or drafts yet."
+                  canAuthor={user.canAuthor}
+                  query={storiesQuery}
+                  items={storiesQuery.data?.stories ?? []}
                 >
-                  <div className="account-section-header">
-                    <div>
-                      <p className="eyebrow">Field notes</p>
-                      <h2 id="my-stories-heading">My stories</h2>
-                    </div>
-                    {user.canAuthor ? (
-                      <Link className="primary-button" to="/stories/new">
-                        Write a story
-                      </Link>
-                    ) : null}
-                  </div>
+                  {(story) => {
+                    const path = `/stories/${encodeURIComponent(story.slug)}`
 
-                  {!user.canAuthor ? (
-                    <p className="account-subtext">
-                      Link your Minecraft player profile above to write and
-                      publish stories.
-                    </p>
-                  ) : storiesQuery.isPending ? (
-                    <p className="account-subtext">Loading your stories...</p>
-                  ) : storiesQuery.isError ? (
-                    <p className="form-error" role="alert">
-                      Unable to load your stories right now.
-                    </p>
-                  ) : (storiesQuery.data?.stories.length ?? 0) === 0 ? (
-                    <p className="account-subtext">
-                      You have not written any stories or drafts yet.
-                    </p>
-                  ) : (
-                    <div className="account-content-list">
-                      {storiesQuery.data?.stories.map((story) => (
-                        <article
-                          className="account-content-row"
-                          key={story.slug}
-                        >
-                          <div>
-                            <div className="account-row-badges">
-                              <span
-                                className="publish-badge"
-                                data-published={story.isPublished}
-                              >
-                                {story.isPublished ? 'Published' : 'Draft'}
-                              </span>
-                              <span className="account-row-date">
-                                {story.publishedAt
-                                  ? formatStoryDate(story.publishedAt)
-                                  : 'Not published yet'}
-                              </span>
-                            </div>
-                            <h3>
-                              <Link
-                                className="editorial-heading-link"
-                                to={`/stories/${encodeURIComponent(story.slug)}`}
-                              >
-                                {story.title}
-                              </Link>
-                            </h3>
-                            <p className="account-subtext">{story.excerpt}</p>
-                          </div>
-                          <div className="account-row-actions">
-                            <Link
-                              className="secondary-button"
-                              to={`/stories/${encodeURIComponent(story.slug)}/edit`}
-                            >
-                              Edit
-                            </Link>
-                            <button
-                              className="danger-button"
-                              type="button"
-                              onClick={() =>
-                                setPendingDelete({
-                                  kind: 'story',
-                                  slug: story.slug,
-                                  title: story.title,
-                                })
-                              }
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </section>
-
-                <section
-                  className="account-card"
-                  aria-labelledby="my-events-heading"
-                >
-                  <div className="account-section-header">
-                    <div>
-                      <p className="eyebrow">Community calendar</p>
-                      <h2 id="my-events-heading">My events</h2>
-                    </div>
-                    {user.canAuthor ? (
-                      <Link className="primary-button" to="/events/new">
-                        Schedule an event
-                      </Link>
-                    ) : null}
-                  </div>
-
-                  {!user.canAuthor ? (
-                    <p className="account-subtext">
-                      Link your Minecraft player profile above to schedule
-                      community events.
-                    </p>
-                  ) : eventsQuery.isPending ? (
-                    <p className="account-subtext">Loading your events...</p>
-                  ) : eventsQuery.isError ? (
-                    <p className="form-error" role="alert">
-                      Unable to load your events right now.
-                    </p>
-                  ) : (eventsQuery.data?.events.length ?? 0) === 0 ? (
-                    <p className="account-subtext">
-                      You have not created any events or drafts yet.
-                    </p>
-                  ) : (
-                    <div className="account-content-list">
-                      {eventsQuery.data?.events.map((event) => (
-                        <article
-                          className="account-content-row"
-                          key={event.slug}
-                        >
-                          <div>
-                            <div className="account-row-badges">
-                              <span
-                                className="publish-badge"
-                                data-published={event.isPublished}
-                              >
-                                {event.isPublished ? 'Published' : 'Draft'}
-                              </span>
-                              <span
-                                className="event-status-badge"
-                                data-status={event.status}
-                              >
-                                {event.status}
-                              </span>
-                              <span className="account-row-date">
-                                {formatEventShortDate(event.startDate)} ·{' '}
-                                {formatEventTimeRange(
-                                  event.startDate,
-                                  event.endDate,
-                                )}
-                              </span>
-                            </div>
-                            <h3>
-                              <Link
-                                className="editorial-heading-link"
-                                to={`/events/${encodeURIComponent(event.slug)}`}
-                              >
-                                {event.title}
-                              </Link>
-                            </h3>
-                          </div>
-                          <div className="account-row-actions">
-                            <Link
-                              className="secondary-button"
-                              to={`/events/${encodeURIComponent(event.slug)}/edit`}
-                            >
-                              Edit
-                            </Link>
-                            <button
-                              className="danger-button"
-                              type="button"
-                              onClick={() =>
-                                setPendingDelete({
-                                  kind: 'event',
-                                  slug: event.slug,
-                                  title: event.title,
-                                })
-                              }
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </section>
-
-                <section
-                  className="account-card"
-                  aria-labelledby="my-screenshots-heading"
-                >
-                  <div className="account-section-header">
-                    <div>
-                      <p className="eyebrow">World gallery</p>
-                      <h2 id="my-screenshots-heading">My screenshots</h2>
-                    </div>
-                    {user.canAuthor ? (
-                      <Link
-                        className="primary-button"
-                        to="/screenshots?upload=1"
+                    return (
+                      <AccountContentRow
+                        key={story.slug}
+                        actionPath={`${path}/edit`}
+                        actionLabel="Edit"
+                        onDelete={() =>
+                          requestDelete('story', story.title, () =>
+                            deleteStoryMutation.mutateAsync(story.slug),
+                          )
+                        }
                       >
-                        Upload screenshot
-                      </Link>
-                    ) : null}
-                  </div>
-
-                  {!user.canAuthor ? (
-                    <p className="account-subtext">
-                      Link your Minecraft player profile above to upload
-                      screenshots to the gallery.
-                    </p>
-                  ) : screenshotsQuery.isPending ? (
-                    <p className="account-subtext">
-                      Loading your screenshots...
-                    </p>
-                  ) : screenshotsQuery.isError ? (
-                    <p className="form-error" role="alert">
-                      Unable to load your screenshots right now.
-                    </p>
-                  ) : (screenshotsQuery.data?.screenshots.length ?? 0) === 0 ? (
-                    <p className="account-subtext">
-                      You have not uploaded any screenshots yet.
-                    </p>
-                  ) : (
-                    <div className="account-content-list">
-                      {screenshotsQuery.data?.screenshots.map((shot) => (
-                        <article
-                          className="account-content-row account-screenshot-row"
-                          key={shot.id}
-                        >
-                          <div className="account-screenshot-summary">
-                            <img
-                              className="account-screenshot-thumb"
-                              src={shot.thumbUrl}
-                              width={shot.width}
-                              height={shot.height}
-                              loading="lazy"
-                              decoding="async"
-                              alt={shot.title}
-                            />
-                            <div>
-                              <span className="account-row-date">
-                                {formatStoryDate(shot.takenAt)}
-                              </span>
-                              <h3>
-                                <Link
-                                  className="editorial-heading-link"
-                                  to={`/screenshots?view=${encodeURIComponent(shot.id)}`}
-                                >
-                                  {shot.title}
-                                </Link>
-                              </h3>
-                              {shot.caption ? (
-                                <p className="account-subtext">
-                                  {shot.caption}
-                                </p>
-                              ) : null}
-                            </div>
+                        <div>
+                          <div className="account-row-badges">
+                            <PublishBadge isPublished={story.isPublished} />
+                            <span className="account-row-date">
+                              {story.publishedAt
+                                ? formatStoryDate(story.publishedAt)
+                                : 'Not published yet'}
+                            </span>
                           </div>
-                          <div className="account-row-actions">
-                            <Link
-                              className="secondary-button"
-                              to={`/screenshots?view=${encodeURIComponent(shot.id)}`}
-                            >
-                              View
+                          <h3>
+                            <Link className="editorial-heading-link" to={path}>
+                              {story.title}
                             </Link>
-                            <button
-                              className="danger-button"
-                              type="button"
-                              onClick={() =>
-                                setPendingDelete({
-                                  kind: 'screenshot',
-                                  id: shot.id,
-                                  title: shot.title,
-                                })
-                              }
+                          </h3>
+                          <p className="account-subtext">{story.excerpt}</p>
+                        </div>
+                      </AccountContentRow>
+                    )
+                  }}
+                </AccountContentSection>
+
+                <AccountContentSection
+                  noun="events"
+                  eyebrow="Community calendar"
+                  createPath="/events/new"
+                  createLabel="Schedule an event"
+                  lockedMessage="Link your Minecraft player profile above to schedule community events."
+                  emptyMessage="You have not created any events or drafts yet."
+                  canAuthor={user.canAuthor}
+                  query={eventsQuery}
+                  items={eventsQuery.data?.events ?? []}
+                >
+                  {(event) => {
+                    const path = `/events/${encodeURIComponent(event.slug)}`
+
+                    return (
+                      <AccountContentRow
+                        key={event.slug}
+                        actionPath={`${path}/edit`}
+                        actionLabel="Edit"
+                        onDelete={() =>
+                          requestDelete('event', event.title, () =>
+                            deleteEventMutation.mutateAsync(event.slug),
+                          )
+                        }
+                      >
+                        <div>
+                          <div className="account-row-badges">
+                            <PublishBadge isPublished={event.isPublished} />
+                            <span
+                              className="event-status-badge"
+                              data-status={event.status}
                             >
-                              Delete
-                            </button>
+                              {event.status}
+                            </span>
+                            <span className="account-row-date">
+                              {formatEventShortDate(event.startDate)} ·{' '}
+                              {formatEventTimeRange(
+                                event.startDate,
+                                event.endDate,
+                              )}
+                            </span>
                           </div>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </section>
+                          <h3>
+                            <Link className="editorial-heading-link" to={path}>
+                              {event.title}
+                            </Link>
+                          </h3>
+                        </div>
+                      </AccountContentRow>
+                    )
+                  }}
+                </AccountContentSection>
+
+                <AccountContentSection
+                  noun="screenshots"
+                  eyebrow="World gallery"
+                  createPath="/screenshots?upload=1"
+                  createLabel="Upload screenshot"
+                  lockedMessage="Link your Minecraft player profile above to upload screenshots to the gallery."
+                  emptyMessage="You have not uploaded any screenshots yet."
+                  canAuthor={user.canAuthor}
+                  query={screenshotsQuery}
+                  items={screenshotsQuery.data?.screenshots ?? []}
+                >
+                  {(shot) => {
+                    const path = `/screenshots?view=${encodeURIComponent(shot.id)}`
+
+                    return (
+                      <AccountContentRow
+                        key={shot.id}
+                        className="account-content-row account-screenshot-row"
+                        actionPath={path}
+                        actionLabel="View"
+                        onDelete={() =>
+                          requestDelete('screenshot', shot.title, () =>
+                            deleteScreenshotMutation.mutateAsync(shot.id),
+                          )
+                        }
+                      >
+                        <div className="account-screenshot-summary">
+                          <img
+                            className="account-screenshot-thumb"
+                            src={shot.thumbUrl}
+                            width={shot.width}
+                            height={shot.height}
+                            loading="lazy"
+                            decoding="async"
+                            alt={shot.title}
+                          />
+                          <div>
+                            <span className="account-row-date">
+                              {formatStoryDate(shot.takenAt)}
+                            </span>
+                            <h3>
+                              <Link
+                                className="editorial-heading-link"
+                                to={path}
+                              >
+                                {shot.title}
+                              </Link>
+                            </h3>
+                            {shot.caption ? (
+                              <p className="account-subtext">{shot.caption}</p>
+                            ) : null}
+                          </div>
+                        </div>
+                      </AccountContentRow>
+                    )
+                  }}
+                </AccountContentSection>
               </>
             ) : null}
           </div>
@@ -712,8 +572,7 @@ export function AccountPage() {
         open={linkDialogOpen}
         onClose={() => {
           if (!linkMinecraftMutation.isPending) {
-            setLinkDialogOpen(false)
-            setLinkError(null)
+            closeLinkDialog()
           }
         }}
         className="link-minecraft-dialog"
@@ -731,36 +590,26 @@ export function AccountPage() {
           Mojang and link it to your account.
         </p>
 
-        {linkError ? (
-          <p className="form-error" role="alert">
-            {linkError}
-          </p>
-        ) : null}
+        <FormError message={linkError} />
 
         <form
           className="editor-form"
           onSubmit={(e) => void handleLinkMinecraftSubmit(e)}
         >
-          <label className="editor-field">
-            <span>Minecraft Java username</span>
-            <input
-              type="text"
-              required
-              autoComplete="off"
-              placeholder="e.g. Spizl"
-              value={linkUsername}
-              onChange={(e) => setLinkUsername(e.target.value)}
-            />
-          </label>
+          <TextField
+            label="Minecraft Java username"
+            required
+            autoComplete="off"
+            placeholder="e.g. Spizl"
+            value={linkUsername}
+            onValueChange={setLinkUsername}
+          />
           <div className="confirm-dialog-actions">
             <button
               className="secondary-button"
               type="button"
               disabled={linkMinecraftMutation.isPending}
-              onClick={() => {
-                setLinkDialogOpen(false)
-                setLinkError(null)
-              }}
+              onClick={closeLinkDialog}
             >
               Cancel
             </button>
@@ -776,38 +625,110 @@ export function AccountPage() {
       </AccessDialog>
 
       <ConfirmDialog
-        open={pendingDelete !== null}
-        title={
-          pendingDelete?.kind === 'story'
-            ? 'Delete story?'
-            : pendingDelete?.kind === 'event'
-              ? 'Delete event?'
-              : pendingDelete?.kind === 'screenshot'
-                ? 'Delete screenshot?'
-                : 'Withdraw application?'
-        }
-        description={
-          pendingDelete?.kind === 'withdraw'
-            ? `Withdraw your pending whitelist application for "${pendingDelete.minecraftUsername}"? You can submit a new application right away.`
-            : pendingDelete
-              ? `Permanently delete "${pendingDelete.title}"? This action cannot be undone.`
-              : ''
-        }
-        confirmLabel={
-          pendingDelete?.kind === 'withdraw'
-            ? 'Withdraw application'
-            : 'Delete permanently'
-        }
+        open={pendingAction !== null}
+        title={pendingAction?.title ?? ''}
+        description={pendingAction?.description ?? ''}
+        confirmLabel={pendingAction?.confirmLabel ?? ''}
         isPending={
           deleteStoryMutation.isPending ||
           deleteEventMutation.isPending ||
           deleteScreenshotMutation.isPending ||
           withdrawMutation.isPending
         }
-        onConfirm={() => void handleConfirmDelete()}
-        onClose={() => setPendingDelete(null)}
+        onConfirm={() => void handleConfirmAction()}
+        onClose={() => setPendingAction(null)}
       />
     </>
+  )
+}
+
+function PublishBadge({ isPublished }: { isPublished: boolean }) {
+  return (
+    <span className="publish-badge" data-published={isPublished}>
+      {isPublished ? 'Published' : 'Draft'}
+    </span>
+  )
+}
+
+function AccountContentRow({
+  className = 'account-content-row',
+  actionPath,
+  actionLabel,
+  onDelete,
+  children,
+}: {
+  className?: string
+  actionPath: string
+  actionLabel: string
+  onDelete: () => void
+  children: ReactNode
+}) {
+  return (
+    <article className={className}>
+      {children}
+      <div className="account-row-actions">
+        <Link className="secondary-button" to={actionPath}>
+          {actionLabel}
+        </Link>
+        <button className="danger-button" type="button" onClick={onDelete}>
+          Delete
+        </button>
+      </div>
+    </article>
+  )
+}
+
+function AccountContentSection<T>({
+  noun,
+  eyebrow,
+  createPath,
+  createLabel,
+  lockedMessage,
+  emptyMessage,
+  canAuthor,
+  query,
+  items,
+  children,
+}: {
+  noun: 'stories' | 'events' | 'screenshots'
+  eyebrow: string
+  createPath: string
+  createLabel: string
+  lockedMessage: string
+  emptyMessage: string
+  canAuthor: boolean
+  query: { isPending: boolean; isError: boolean }
+  items: T[]
+  children: (item: T) => ReactNode
+}) {
+  const headingId = `my-${noun}-heading`
+
+  return (
+    <section className="account-card" aria-labelledby={headingId}>
+      <div className="account-section-header">
+        <div>
+          <p className="eyebrow">{eyebrow}</p>
+          <h2 id={headingId}>My {noun}</h2>
+        </div>
+        {canAuthor ? (
+          <Link className="primary-button" to={createPath}>
+            {createLabel}
+          </Link>
+        ) : null}
+      </div>
+
+      {!canAuthor ? (
+        <p className="account-subtext">{lockedMessage}</p>
+      ) : query.isPending ? (
+        <p className="account-subtext">Loading your {noun}...</p>
+      ) : query.isError ? (
+        <FormError message={`Unable to load your ${noun} right now.`} />
+      ) : items.length === 0 ? (
+        <p className="account-subtext">{emptyMessage}</p>
+      ) : (
+        <div className="account-content-list">{items.map(children)}</div>
+      )}
+    </section>
   )
 }
 
@@ -847,9 +768,7 @@ function ApplicantStatusCard({
       {isPending ? (
         <p className="account-subtext">Loading your application status...</p>
       ) : isError ? (
-        <p className="form-error" role="alert">
-          Unable to load your application status right now.
-        </p>
+        <FormError message="Unable to load your application status right now." />
       ) : !application ? (
         <div className="applicant-status-body">
           <p className="account-subtext">

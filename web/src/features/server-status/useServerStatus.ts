@@ -1,6 +1,7 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import { fetchServerStatus } from './serverStatusApi'
 import type { ServerStatus } from './serverStatusApi'
+import { getServerStatusPresentation } from './serverStatusPresentation'
 
 export const serverStatusQueryKey = ['server-status'] as const
 export const serverStatusRefetchInterval = 30_000
@@ -36,5 +37,13 @@ export function serverStatusQueryOptions() {
 }
 
 export function useServerStatus() {
-  return useQuery(serverStatusQueryOptions())
+  const { data, isPending, isError } = useQuery(serverStatusQueryOptions())
+
+  return {
+    isPending,
+    status: getServerStatusPresentation(
+      data,
+      isPending ? 'loading' : isError && !data ? 'error' : 'success',
+    ),
+  }
 }

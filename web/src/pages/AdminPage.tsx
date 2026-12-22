@@ -1,15 +1,23 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ApiError } from '../api/client'
+import { describeError } from '../api/client'
 import { formatStoryDate } from '../api/dateTime'
+import { AccountGate } from '../components/content/AccountGate'
 import { ConfirmDialog } from '../components/content/ConfirmDialog'
 import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
+import {
+  FormError,
+  FormFeedback,
+  type Feedback,
+} from '../components/forms/FormFeedback'
+import { TextField } from '../components/forms/TextField'
+import { ToggleButton } from '../components/forms/ToggleButton'
+import { useCopyToClipboard } from '../components/server/useCopyToClipboard'
 import { AdminMembersPanel } from '../features/admin/AdminMembersPanel'
 import type {
   AdminApplication,
   AdminApplicationStatusFilter,
-  ApplicationStatus,
 } from '../features/applications/applicationsApi'
 import {
   useAdminApplications,
@@ -22,23 +30,17 @@ import { PlayerHead } from '../features/server-status/PlayerHead'
 
 type AdminSection = 'applications' | 'members'
 
-const statusFilters: Array<{
-  value: AdminApplicationStatusFilter
-  label: string
-}> = [
-  { value: 'pending', label: 'Pending' },
-  { value: 'approved', label: 'Approved' },
-  { value: 'denied', label: 'Denied' },
-  { value: 'withdrawn', label: 'Withdrawn' },
-  { value: 'all', label: 'All' },
-]
-
-const applicationStatusLabels: Record<ApplicationStatus, string> = {
+const statusLabels: Record<AdminApplicationStatusFilter, string> = {
   pending: 'Pending',
   approved: 'Approved',
   denied: 'Denied',
   withdrawn: 'Withdrawn',
+  all: 'All',
 }
+
+const statusFilters = Object.keys(
+  statusLabels,
+) as AdminApplicationStatusFilter[]
 
 export function AdminPage() {
   const { user, isLoading } = useAuth()
@@ -49,16 +51,11 @@ export function AdminPage() {
     rawTab === 'members' ? 'members' : 'applications'
 
   const rawStatus = searchParams.get('status')
-  const statusFilter: AdminApplicationStatusFilter =
-    rawStatus === 'approved' ||
-    rawStatus === 'denied' ||
-    rawStatus === 'withdrawn' ||
-    rawStatus === 'all'
-      ? rawStatus
-      : 'pending'
+  const statusFilter =
+    statusFilters.find((status) => status === rawStatus) ?? 'pending'
 
   const isAdmin = user?.role === 'admin'
-  const applicationsQuery = useAdminApplications(statusFilter, Boolean(isAdmin))
+  const applicationsQuery = useAdminApplications(statusFilter, isAdmin)
   const pendingCount = applicationsQuery.data?.pendingCount ?? 0
 
   function setSection(section: AdminSection) {
@@ -96,36 +93,28 @@ export function AdminPage() {
             message="Verifying your Overworld Atlas permissions."
           />
         ) : !user ? (
-          <div className="account-gate">
-            <p className="eyebrow">Admin sign-in</p>
-            <h2>Sign in with an admin Discord account</h2>
-            <p>
-              The application queue and member controls are restricted to server
-              administrators.
-            </p>
-            <div className="account-gate-actions">
-              <a
-                className="discord-login-button"
-                href={discordLoginUrl('/admin')}
-              >
-                Log In with Discord
-              </a>
-            </div>
-          </div>
+          <AccountGate
+            eyebrow="Admin sign-in"
+            title="Sign in with an admin Discord account"
+            message="The application queue and member controls are restricted to server administrators."
+          >
+            <a
+              className="discord-login-button"
+              href={discordLoginUrl('/admin')}
+            >
+              Log In with Discord
+            </a>
+          </AccountGate>
         ) : !isAdmin ? (
-          <div className="account-gate">
-            <p className="eyebrow">Access restricted</p>
-            <h2>Admin permissions required</h2>
-            <p>
-              Your account does not have administrator permissions to view the
-              whitelist queue.
-            </p>
-            <div className="account-gate-actions">
-              <Link className="primary-button" to="/account">
-                Back to Account
-              </Link>
-            </div>
-          </div>
+          <AccountGate
+            eyebrow="Access restricted"
+            title="Admin permissions required"
+            message="Your account does not have administrator permissions to view the whitelist queue."
+          >
+            <Link className="primary-button" to="/account">
+              Back to Account
+            </Link>
+          </AccountGate>
         ) : (
           <div className="account-stack">
             <div
@@ -133,25 +122,19 @@ export function AdminPage() {
               role="group"
               aria-label="Admin sections"
             >
-              <button
-                className="secondary-button"
-                type="button"
-                aria-pressed={activeSection === 'applications'}
-                data-active={activeSection === 'applications'}
+              <ToggleButton
+                pressed={activeSection === 'applications'}
                 onClick={() => setSection('applications')}
               >
                 Applications queue
                 {pendingCount > 0 ? ` (${pendingCount})` : ''}
-              </button>
-              <button
-                className="secondary-button"
-                type="button"
-                aria-pressed={activeSection === 'members'}
-                data-active={activeSection === 'members'}
+              </ToggleButton>
+              <ToggleButton
+                pressed={activeSection === 'members'}
                 onClick={() => setSection('members')}
               >
                 Members &amp; Minecraft links
-              </button>
+              </ToggleButton>
             </div>
 
             {activeSection === 'applications' ? (
@@ -188,10 +171,7 @@ function AdminApplicationsQueue({
   isPending: boolean
   isError: boolean
 }) {
-  const [feedback, setFeedback] = useState<{
-    kind: 'error' | 'success'
-    message: string
-  } | null>(null)
+  const [feedback, setFeedback] = useState<Feedback | null>(null)
 
   return (
     <section
@@ -208,20 +188,17 @@ function AdminApplicationsQueue({
           role="group"
           aria-label="Filter applications by status"
         >
-          {statusFilters.map((filter) => (
-            <button
-              key={filter.value}
-              className="secondary-button"
-              type="button"
-              aria-pressed={statusFilter === filter.value}
-              data-active={statusFilter === filter.value}
-              onClick={() => onStatusChange(filter.value)}
+          {statusFilters.map((status) => (
+            <ToggleButton
+              key={status}
+              pressed={statusFilter === status}
+              onClick={() => onStatusChange(status)}
             >
-              {filter.label}
-              {filter.value === 'pending' && pendingCount > 0
+              {statusLabels[status]}
+              {status === 'pending' && pendingCount > 0
                 ? ` (${pendingCount})`
                 : ''}
-            </button>
+            </ToggleButton>
           ))}
         </div>
       </div>
@@ -232,23 +209,12 @@ function AdminApplicationsQueue({
         Member, link their Minecraft profile, and welcome them on Discord.
       </p>
 
-      {feedback ? (
-        <p
-          className={
-            feedback.kind === 'error' ? 'form-error' : 'form-success-note'
-          }
-          role={feedback.kind === 'error' ? 'alert' : 'status'}
-        >
-          {feedback.message}
-        </p>
-      ) : null}
+      <FormFeedback feedback={feedback} />
 
       {isPending ? (
         <p className="account-subtext">Loading applications...</p>
       ) : isError ? (
-        <p className="form-error" role="alert">
-          Unable to load whitelist applications right now.
-        </p>
+        <FormError message="Unable to load whitelist applications right now." />
       ) : applications.length === 0 ? (
         <p className="account-subtext admin-empty-note">
           {statusFilter === 'pending'
@@ -275,17 +241,12 @@ function AdminApplicationCard({
   onFeedback,
 }: {
   application: AdminApplication
-  onFeedback: (
-    feedback: { kind: 'error' | 'success'; message: string } | null,
-  ) => void
+  onFeedback: (feedback: Feedback | null) => void
 }) {
   const approveMutation = useApproveAdminApplication()
   const denyMutation = useDenyAdminApplication()
 
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>(
-    'idle',
-  )
-  const copyTimerRef = useRef<number | null>(null)
+  const { copyState, copy } = useCopyToClipboard(2000)
   const [showReviewForm, setShowReviewForm] = useState(false)
   const [denyConfirmOpen, setDenyConfirmOpen] = useState(false)
   const [overrideUsername, setOverrideUsername] = useState(
@@ -296,14 +257,6 @@ function AdminApplicationCard({
   const [manualMinecraftId, setManualMinecraftId] = useState('')
   const [cardError, setCardError] = useState<string | null>(null)
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current)
-      }
-    }
-  }, [])
-
   const effectiveUsername =
     overrideUsername.trim() || application.minecraftUsername
   const whitelistCommand = `/whitelist add ${effectiveUsername}`
@@ -311,32 +264,6 @@ function AdminApplicationCard({
   const applicantDisplayName =
     application.applicant.discordGlobalName ??
     application.applicant.discordUsername
-
-  function scheduleCopyReset() {
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current)
-    }
-    copyTimerRef.current = window.setTimeout(() => {
-      copyTimerRef.current = null
-      setCopyState('idle')
-    }, 2000)
-  }
-
-  async function handleCopyWhitelistCommand() {
-    try {
-      if (!navigator.clipboard?.writeText) {
-        setCopyState('failed')
-        scheduleCopyReset()
-        return
-      }
-      await navigator.clipboard.writeText(whitelistCommand)
-      setCopyState('copied')
-      scheduleCopyReset()
-    } catch {
-      setCopyState('failed')
-      scheduleCopyReset()
-    }
-  }
 
   async function handleApprove() {
     setCardError(null)
@@ -363,9 +290,7 @@ function AdminApplicationCard({
       })
     } catch (error) {
       setCardError(
-        error instanceof ApiError
-          ? error.message
-          : 'Unable to approve this application right now.',
+        describeError(error, 'Unable to approve this application right now.'),
       )
     }
   }
@@ -389,9 +314,7 @@ function AdminApplicationCard({
     } catch (error) {
       setDenyConfirmOpen(false)
       setCardError(
-        error instanceof ApiError
-          ? error.message
-          : 'Unable to deny this application right now.',
+        describeError(error, 'Unable to deny this application right now.'),
       )
     }
   }
@@ -432,7 +355,7 @@ function AdminApplicationCard({
             className="application-status-badge"
             data-status={application.status}
           >
-            {applicationStatusLabels[application.status]}
+            {statusLabels[application.status]}
           </span>
           <span className="account-row-date">
             Applied {formatStoryDate(application.createdAt)}
@@ -461,7 +384,7 @@ function AdminApplicationCard({
             <button
               className="secondary-button"
               type="button"
-              onClick={() => void handleCopyWhitelistCommand()}
+              onClick={() => void copy(whitelistCommand)}
             >
               {copyState === 'copied'
                 ? 'Copied'
@@ -498,60 +421,42 @@ function AdminApplicationCard({
         </div>
       ) : (
         <div className="admin-application-actions-block">
-          {cardError ? (
-            <p className="form-error" role="alert">
-              {cardError}
-            </p>
-          ) : null}
+          <FormError message={cardError} />
 
           {showReviewForm || !application.minecraftUuid ? (
             <div className="admin-review-notes-grid">
-              <label className="editor-field">
-                <span>
-                  Applicant-visible reason (optional, shown on denial)
-                </span>
-                <input
-                  type="text"
-                  maxLength={500}
-                  placeholder="e.g. Please mention who invited you"
-                  value={decisionReason}
-                  onChange={(e) => setDecisionReason(e.target.value)}
-                  disabled={isBusy}
-                />
-              </label>
-              <label className="editor-field">
-                <span>Private admin note (optional, admins only)</span>
-                <input
-                  type="text"
-                  maxLength={1000}
-                  placeholder="Internal context for admins"
-                  value={adminNote}
-                  onChange={(e) => setAdminNote(e.target.value)}
-                  disabled={isBusy}
-                />
-              </label>
-              <label className="editor-field">
-                <span>Minecraft username override (optional)</span>
-                <input
-                  type="text"
-                  maxLength={16}
-                  placeholder={application.minecraftUsername}
-                  value={overrideUsername}
-                  onChange={(e) => setOverrideUsername(e.target.value)}
-                  disabled={isBusy}
-                />
-              </label>
+              <TextField
+                label="Applicant-visible reason (optional, shown on denial)"
+                maxLength={500}
+                placeholder="e.g. Please mention who invited you"
+                value={decisionReason}
+                onValueChange={setDecisionReason}
+                disabled={isBusy}
+              />
+              <TextField
+                label="Private admin note (optional, admins only)"
+                maxLength={1000}
+                placeholder="Internal context for admins"
+                value={adminNote}
+                onValueChange={setAdminNote}
+                disabled={isBusy}
+              />
+              <TextField
+                label="Minecraft username override (optional)"
+                maxLength={16}
+                placeholder={application.minecraftUsername}
+                value={overrideUsername}
+                onValueChange={setOverrideUsername}
+                disabled={isBusy}
+              />
               {!application.minecraftUuid ? (
-                <label className="editor-field">
-                  <span>Manual Minecraft UUID override (optional)</span>
-                  <input
-                    type="text"
-                    placeholder="Auto-resolved via Mojang on approve if blank"
-                    value={manualMinecraftId}
-                    onChange={(e) => setManualMinecraftId(e.target.value)}
-                    disabled={isBusy}
-                  />
-                </label>
+                <TextField
+                  label="Manual Minecraft UUID override (optional)"
+                  placeholder="Auto-resolved via Mojang on approve if blank"
+                  value={manualMinecraftId}
+                  onValueChange={setManualMinecraftId}
+                  disabled={isBusy}
+                />
               ) : null}
             </div>
           ) : null}
@@ -590,11 +495,7 @@ function AdminApplicationCard({
       <ConfirmDialog
         open={denyConfirmOpen}
         title={`Deny ${application.minecraftUsername}'s application?`}
-        description={
-          trimmedReason
-            ? `Deny @${application.applicant.discordUsername} (${application.minecraftUsername}) with reason: "${trimmedReason}"? They will be able to submit a new application later.`
-            : `Deny @${application.applicant.discordUsername} (${application.minecraftUsername})? They will be able to submit a new application later.`
-        }
+        description={`Deny @${application.applicant.discordUsername} (${application.minecraftUsername})${trimmedReason ? ` with reason: "${trimmedReason}"` : ''}? They will be able to submit a new application later.`}
         confirmLabel="Deny application"
         isPending={denyMutation.isPending}
         onConfirm={() => void handleConfirmDeny()}

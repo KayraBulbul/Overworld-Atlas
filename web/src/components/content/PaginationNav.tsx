@@ -3,13 +3,13 @@ import type { PaginationMeta } from '../../api/client'
 type PaginationNavProps = {
   meta: PaginationMeta
   onPageChange: (nextPage: number) => void
-  label?: string
+  label: string
 }
 
 export function PaginationNav({
   meta,
   onPageChange,
-  label = 'Pagination',
+  label,
 }: PaginationNavProps) {
   if (meta.totalPages <= 1 && !meta.hasPrevious && !meta.hasNext) {
     return null

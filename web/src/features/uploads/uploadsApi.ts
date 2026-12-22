@@ -1,39 +1,20 @@
 import { mutateApi } from '../../api/client'
-import {
-  prepareImageForUpload,
-  type AllowedThumbMimeType,
-} from './imageProcessing'
+import { prepareImageForUpload } from './imageProcessing'
 
 export type UploadPurpose = 'screenshot' | 'story_cover'
 
 export type UploadStage = 'optimizing' | 'presigning' | 'uploading'
 
-export type PresignedPut = {
+type PresignedPut = {
   url: string
   headers: Record<string, string>
 }
 
-export type PresignUploadResponse = {
+type PresignUploadResponse = {
   uploadId: string
   expiresAt: string
   original: PresignedPut
   thumbnail: PresignedPut
-}
-
-export type PresignUploadPayload = {
-  purpose: UploadPurpose
-  contentType: string
-  sizeBytes: number
-  thumbContentType: AllowedThumbMimeType
-  thumbSizeBytes: number
-  width: number
-  height: number
-}
-
-export function presignImageUpload(
-  payload: PresignUploadPayload,
-): Promise<PresignUploadResponse> {
-  return mutateApi<PresignUploadResponse>('/uploads/presign', 'POST', payload)
 }
 
 async function putBlobToPresignedUrl(
@@ -56,20 +37,24 @@ export async function uploadImageToR2(
   purpose: UploadPurpose,
   file: File,
   onStage?: (stage: UploadStage) => void,
-): Promise<{ uploadId: string; expiresAt: string; wasCompressed: boolean }> {
+) {
   onStage?.('optimizing')
   const prepared = await prepareImageForUpload(file)
 
   onStage?.('presigning')
-  const presigned = await presignImageUpload({
-    purpose,
-    contentType: prepared.originalContentType,
-    sizeBytes: prepared.originalBlob.size,
-    thumbContentType: prepared.thumbContentType,
-    thumbSizeBytes: prepared.thumbBlob.size,
-    width: prepared.width,
-    height: prepared.height,
-  })
+  const presigned = await mutateApi<PresignUploadResponse>(
+    '/uploads/presign',
+    'POST',
+    {
+      purpose,
+      contentType: prepared.originalContentType,
+      sizeBytes: prepared.originalBlob.size,
+      thumbContentType: prepared.thumbContentType,
+      thumbSizeBytes: prepared.thumbBlob.size,
+      width: prepared.width,
+      height: prepared.height,
+    },
+  )
 
   onStage?.('uploading')
   await Promise.all([
@@ -82,15 +67,4 @@ export async function uploadImageToR2(
     expiresAt: presigned.expiresAt,
     wasCompressed: prepared.wasCompressed,
   }
-}
-
-export function isReusableUpload(
-  cached: { file: File; uploadId: string; expiresAt: string } | null,
-  file: File,
-): boolean {
-  if (!cached || cached.file !== file) {
-    return false
-  }
-  const expiresMs = Date.parse(cached.expiresAt)
-  return Number.isFinite(expiresMs) && expiresMs - Date.now() > 30_000
 }

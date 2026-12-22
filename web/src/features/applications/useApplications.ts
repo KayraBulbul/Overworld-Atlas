@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useCacheMutation } from '../../api/useCacheMutation'
 import { adminMembersQueryKey, authMeQueryKey } from '../auth/useAuth'
 import {
   approveAdminApplication,
@@ -9,13 +10,10 @@ import {
   submitApplication,
   withdrawApplication,
   type AdminApplicationStatusFilter,
-  type AdminApproveApplicationPayload,
-  type AdminDenyApplicationPayload,
-  type SubmitApplicationPayload,
 } from './applicationsApi'
 
-export const accountApplicationsQueryKey = ['account', 'applications'] as const
-export const adminApplicationsQueryKey = ['admin', 'applications'] as const
+const accountApplicationsQueryKey = ['account', 'applications'] as const
+const adminApplicationsQueryKey = ['admin', 'applications'] as const
 
 export function useAccountApplications(enabled: boolean) {
   return useQuery({
@@ -26,38 +24,18 @@ export function useAccountApplications(enabled: boolean) {
 }
 
 export function useStartApplication() {
-  return useMutation({
-    mutationFn: (payload: SubmitApplicationPayload) =>
-      startApplication(payload),
-  })
+  return useMutation({ mutationFn: startApplication })
 }
 
 export function useSubmitApplication() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (payload: SubmitApplicationPayload) =>
-      submitApplication(payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: accountApplicationsQueryKey,
-      })
-      void queryClient.invalidateQueries({ queryKey: authMeQueryKey })
-    },
-  })
+  return useCacheMutation(submitApplication, [
+    accountApplicationsQueryKey,
+    authMeQueryKey,
+  ])
 }
 
 export function useWithdrawApplication() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (applicationId: string) => withdrawApplication(applicationId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: accountApplicationsQueryKey,
-      })
-    },
-  })
+  return useCacheMutation(withdrawApplication, [accountApplicationsQueryKey])
 }
 
 export function useAdminApplications(
@@ -73,41 +51,13 @@ export function useAdminApplications(
 }
 
 export function useApproveAdminApplication() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: ({
-      applicationId,
-      payload,
-    }: {
-      applicationId: string
-      payload?: AdminApproveApplicationPayload
-    }) => approveAdminApplication(applicationId, payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: adminApplicationsQueryKey,
-      })
-      void queryClient.invalidateQueries({ queryKey: adminMembersQueryKey })
-      void queryClient.invalidateQueries({ queryKey: ['players'] })
-    },
-  })
+  return useCacheMutation(approveAdminApplication, [
+    adminApplicationsQueryKey,
+    adminMembersQueryKey,
+    ['players'],
+  ])
 }
 
 export function useDenyAdminApplication() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: ({
-      applicationId,
-      payload,
-    }: {
-      applicationId: string
-      payload?: AdminDenyApplicationPayload
-    }) => denyAdminApplication(applicationId, payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: adminApplicationsQueryKey,
-      })
-    },
-  })
+  return useCacheMutation(denyAdminApplication, [adminApplicationsQueryKey])
 }

@@ -4,6 +4,7 @@ import {
   type PaginationMeta,
   type PlayerProfile,
 } from '../../api/client'
+import { parseInteger } from '../../api/pageParam'
 
 export type ScreenshotDimension = 'overworld' | 'nether' | 'end'
 
@@ -60,9 +61,9 @@ export const dimensionLabels: Record<ScreenshotDimension, string> = {
 }
 
 export function isScreenshotDimension(
-  raw: string | null | undefined,
+  raw: string | null,
 ): raw is ScreenshotDimension {
-  return raw === 'overworld' || raw === 'nether' || raw === 'end'
+  return raw !== null && Object.hasOwn(dimensionLabels, raw)
 }
 
 export function formatScreenshotCoords(coords: ScreenshotCoordinates): string {
@@ -85,13 +86,13 @@ export function buildScreenshotMapLink(
   if (typeof screenshot.coordinates.y === 'number') {
     params.set('y', String(screenshot.coordinates.y))
   }
-  return `/map?${params.toString()}`
+  return `/map?${params}`
 }
 
 export function fetchScreenshots(
   { page = 1, pageSize = 12, dimension = '' }: FetchScreenshotsParams = {},
   signal?: AbortSignal,
-): Promise<ScreenshotsPage> {
+) {
   const params = new URLSearchParams({
     page: String(page),
     page_size: String(pageSize),
@@ -99,38 +100,34 @@ export function fetchScreenshots(
   if (dimension) {
     params.set('dimension', dimension)
   }
-  return fetchApi<ScreenshotsPage>(`/screenshots?${params.toString()}`, signal)
+  return fetchApi<ScreenshotsPage>(`/screenshots?${params}`, signal)
 }
 
-export function fetchScreenshotById(
-  id: string,
-  signal?: AbortSignal,
-): Promise<ScreenshotItem> {
+export function fetchScreenshotById(id: string, signal?: AbortSignal) {
   return fetchApi<ScreenshotItem>(
     `/screenshots/${encodeURIComponent(id)}`,
     signal,
   )
 }
 
-export function fetchAccountScreenshots(
-  signal?: AbortSignal,
-): Promise<{ screenshots: ScreenshotItem[] }> {
+export function fetchAccountScreenshots(signal?: AbortSignal) {
   return fetchApi<{ screenshots: ScreenshotItem[] }>(
     '/account/screenshots',
     signal,
   )
 }
 
-export function createScreenshot(
-  payload: CreateScreenshotPayload,
-): Promise<ScreenshotItem> {
+export function createScreenshot(payload: CreateScreenshotPayload) {
   return mutateApi<ScreenshotItem>('/screenshots', 'POST', payload)
 }
 
-export function updateScreenshot(
-  id: string,
-  payload: ScreenshotMetadataPayload,
-): Promise<ScreenshotItem> {
+export function updateScreenshot({
+  id,
+  payload,
+}: {
+  id: string
+  payload: ScreenshotMetadataPayload
+}) {
   return mutateApi<ScreenshotItem>(
     `/screenshots/${encodeURIComponent(id)}`,
     'PATCH',
@@ -138,13 +135,11 @@ export function updateScreenshot(
   )
 }
 
-export function deleteScreenshot(id: string): Promise<void> {
-  return mutateApi<void>(`/screenshots/${encodeURIComponent(id)}`, 'DELETE')
+export function deleteScreenshot(id: string) {
+  return mutateApi(`/screenshots/${encodeURIComponent(id)}`, 'DELETE')
 }
 
-const strictIntPattern = /^-?\d+$/
-
-export function parseScreenshotMetadataForm(values: {
+export type ScreenshotMetadataForm = {
   title: string
   caption: string
   takenDate: string
@@ -152,7 +147,23 @@ export function parseScreenshotMetadataForm(values: {
   coordX: string
   coordY: string
   coordZ: string
-}): { payload?: ScreenshotMetadataPayload; error?: string } {
+}
+
+export const emptyScreenshotMetadata: ScreenshotMetadataForm = {
+  title: '',
+  caption: '',
+  takenDate: '',
+  dimension: '',
+  coordX: '',
+  coordY: '',
+  coordZ: '',
+}
+
+export function parseScreenshotMetadataForm(
+  values: ScreenshotMetadataForm,
+):
+  | { payload: ScreenshotMetadataPayload; error?: undefined }
+  | { payload?: undefined; error: string } {
   const title = values.title.trim()
   const titleRunes = Array.from(title).length
   if (titleRunes < 3 || titleRunes > 160) {
@@ -168,10 +179,9 @@ export function parseScreenshotMetadataForm(values: {
   const rawY = values.coordY.trim()
   const rawZ = values.coordZ.trim()
   const hasAnyCoord = rawX !== '' || rawY !== '' || rawZ !== ''
-
-  let coordX: number | null = null
-  let coordY: number | null = null
-  let coordZ: number | null = null
+  const coordX = parseInteger(rawX)
+  const coordY = parseInteger(rawY)
+  const coordZ = parseInteger(rawZ)
 
   if (hasAnyCoord) {
     if (rawX === '' || rawZ === '') {
@@ -179,53 +189,28 @@ export function parseScreenshotMetadataForm(values: {
         error: 'Enter both X and Z coordinates when setting a location.',
       }
     }
-    if (!strictIntPattern.test(rawX) || !strictIntPattern.test(rawZ)) {
+    if (coordX === null || coordZ === null) {
       return { error: 'X and Z coordinates must be whole integers.' }
     }
-    const parsedX = Number(rawX)
-    const parsedZ = Number(rawZ)
-    if (!Number.isSafeInteger(parsedX) || !Number.isSafeInteger(parsedZ)) {
-      return { error: 'X and Z coordinates must be whole integers.' }
-    }
-    if (
-      parsedX < -30_000_000 ||
-      parsedX > 30_000_000 ||
-      parsedZ < -30_000_000 ||
-      parsedZ > 30_000_000
-    ) {
+    if (Math.max(Math.abs(coordX), Math.abs(coordZ)) > 30_000_000) {
       return {
         error:
           'X and Z coordinates must be between -30,000,000 and 30,000,000.',
       }
     }
-    coordX = parsedX
-    coordZ = parsedZ
-
-    if (rawY !== '') {
-      if (!strictIntPattern.test(rawY)) {
-        return {
-          error: 'Y coordinate must be an integer between -2048 and 2048.',
-        }
+    if (rawY !== '' && (coordY === null || Math.abs(coordY) > 2048)) {
+      return {
+        error: 'Y coordinate must be an integer between -2048 and 2048.',
       }
-      const parsedY = Number(rawY)
-      if (!Number.isSafeInteger(parsedY) || parsedY < -2048 || parsedY > 2048) {
-        return {
-          error: 'Y coordinate must be an integer between -2048 and 2048.',
-        }
-      }
-      coordY = parsedY
     }
   }
-
-  const dimension =
-    values.dimension || (hasAnyCoord ? ('overworld' as const) : '')
 
   return {
     payload: {
       title,
       caption,
       takenAt: values.takenDate.trim() || undefined,
-      dimension,
+      dimension: values.dimension || (hasAnyCoord ? 'overworld' : ''),
       coordX,
       coordY,
       coordZ,

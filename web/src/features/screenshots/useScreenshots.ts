@@ -1,9 +1,9 @@
 import {
   keepPreviousData,
-  useMutation,
   useQuery,
-  useQueryClient,
+  type QueryClient,
 } from '@tanstack/react-query'
+import { useCacheMutation } from '../../api/useCacheMutation'
 import {
   createScreenshot,
   deleteScreenshot,
@@ -11,46 +11,40 @@ import {
   fetchScreenshotById,
   fetchScreenshots,
   updateScreenshot,
-  type CreateScreenshotPayload,
   type FetchScreenshotsParams,
-  type ScreenshotMetadataPayload,
+  type ScreenshotItem,
 } from './screenshotsApi'
 
-export const accountScreenshotsQueryKey = ['account', 'screenshots'] as const
+const accountScreenshotsQueryKey = ['account', 'screenshots']
+const screenshotListKeys = [['screenshots', 'list'], accountScreenshotsQueryKey]
 
-export function screenshotsQueryKey(params: FetchScreenshotsParams) {
-  return [
-    'screenshots',
-    'list',
-    {
-      page: params.page ?? 1,
-      pageSize: params.pageSize ?? 12,
-      dimension: params.dimension ?? '',
-    },
-  ] as const
+function screenshotDetailQueryKey(id: string) {
+  return ['screenshots', 'detail', id]
 }
 
-export function screenshotDetailQueryKey(id: string) {
-  return ['screenshots', 'detail', id] as const
+function cacheScreenshot(queryClient: QueryClient, saved: ScreenshotItem) {
+  queryClient.setQueryData(screenshotDetailQueryKey(saved.id), saved)
 }
 
-export function useScreenshots(
-  params: FetchScreenshotsParams = {},
-  options: { enabled?: boolean } = {},
-) {
+export function useScreenshots({
+  page = 1,
+  pageSize = 12,
+  dimension = '',
+}: FetchScreenshotsParams = {}) {
+  const params = { page, pageSize, dimension }
+
   return useQuery({
-    queryKey: screenshotsQueryKey(params),
+    queryKey: ['screenshots', 'list', params],
     queryFn: ({ signal }) => fetchScreenshots(params, signal),
     placeholderData: keepPreviousData,
-    enabled: options.enabled ?? true,
   })
 }
 
-export function useScreenshot(id: string, options: { enabled?: boolean } = {}) {
+export function useScreenshot(id: string, enabled: boolean) {
   return useQuery({
     queryKey: screenshotDetailQueryKey(id),
     queryFn: ({ signal }) => fetchScreenshotById(id, signal),
-    enabled: id.length > 0 && (options.enabled ?? true),
+    enabled: enabled && id.length > 0,
   })
 }
 
@@ -63,52 +57,18 @@ export function useAccountScreenshots(enabled: boolean) {
 }
 
 export function useCreateScreenshot() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (payload: CreateScreenshotPayload) => createScreenshot(payload),
-    onSuccess: (created) => {
-      queryClient.setQueryData(screenshotDetailQueryKey(created.id), created)
-      void queryClient.invalidateQueries({ queryKey: ['screenshots', 'list'] })
-      void queryClient.invalidateQueries({
-        queryKey: accountScreenshotsQueryKey,
-      })
-    },
-  })
+  return useCacheMutation(createScreenshot, screenshotListKeys, cacheScreenshot)
 }
 
 export function useUpdateScreenshot() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: ({
-      id,
-      payload,
-    }: {
-      id: string
-      payload: ScreenshotMetadataPayload
-    }) => updateScreenshot(id, payload),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(screenshotDetailQueryKey(updated.id), updated)
-      void queryClient.invalidateQueries({ queryKey: ['screenshots', 'list'] })
-      void queryClient.invalidateQueries({
-        queryKey: accountScreenshotsQueryKey,
-      })
-    },
-  })
+  return useCacheMutation(updateScreenshot, screenshotListKeys, cacheScreenshot)
 }
 
 export function useDeleteScreenshot() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (id: string) => deleteScreenshot(id),
-    onSuccess: (_, id) => {
-      queryClient.removeQueries({ queryKey: screenshotDetailQueryKey(id) })
-      void queryClient.invalidateQueries({ queryKey: ['screenshots', 'list'] })
-      void queryClient.invalidateQueries({
-        queryKey: accountScreenshotsQueryKey,
-      })
-    },
-  })
+  return useCacheMutation(
+    deleteScreenshot,
+    screenshotListKeys,
+    (queryClient, _, id) =>
+      queryClient.removeQueries({ queryKey: screenshotDetailQueryKey(id) }),
+  )
 }

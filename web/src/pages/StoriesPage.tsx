@@ -1,19 +1,20 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { formatStoryDate } from '../api/dateTime'
+import { ArchiveEmpty } from '../components/content/ArchiveEmpty'
 import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
 import { PaginationNav } from '../components/content/PaginationNav'
+import { ToggleButton } from '../components/forms/ToggleButton'
 import { useAuth } from '../features/auth/authContext'
 import { useAccountStories } from '../features/auth/useAuth'
 import { PlayerHead } from '../features/server-status/PlayerHead'
-import { prefetchStory, useStories } from '../features/stories/useStories'
+import { StoryLink } from '../features/stories/StoryLink'
+import { useStories } from '../features/stories/useStories'
 import { parsePageParam } from '../api/pageParam'
 
 const storiesPageSize = 12
 
 export function StoriesPage() {
-  const queryClient = useQueryClient()
   const { user, isLoading: authLoading } = useAuth()
   const canAuthor = Boolean(user?.canAuthor)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -65,26 +66,20 @@ export function StoriesPage() {
               role="group"
               aria-label="Story archive filter"
             >
-              <button
-                className="secondary-button"
-                type="button"
-                aria-pressed={!showingDrafts}
-                data-active={!showingDrafts}
+              <ToggleButton
+                pressed={!showingDrafts}
                 onClick={() => handleViewChange('published')}
               >
                 Published
-              </button>
-              <button
-                className="secondary-button"
-                type="button"
-                aria-pressed={showingDrafts}
-                data-active={showingDrafts}
+              </ToggleButton>
+              <ToggleButton
+                pressed={showingDrafts}
                 onClick={() => handleViewChange('drafts')}
               >
                 {drafts.length > 0
                   ? `My drafts (${drafts.length})`
                   : 'My drafts'}
-              </button>
+              </ToggleButton>
             </div>
             <Link className="primary-button" to="/stories/new">
               Write a story
@@ -113,14 +108,11 @@ export function StoriesPage() {
               onAction={() => void accountStoriesQuery.refetch()}
             />
           ) : drafts.length === 0 ? (
-            <div className="archive-empty" role="status">
-              <p className="eyebrow">Drafts</p>
-              <strong>No drafts yet</strong>
-              <p>
-                Stories you save as drafts will appear here until you publish
-                them to the archive.
-              </p>
-            </div>
+            <ArchiveEmpty
+              eyebrow="Drafts"
+              title="No drafts yet"
+              message="Stories you save as drafts will appear here until you publish them to the archive."
+            />
           ) : (
             <div className="account-card">
               <div className="account-content-list story-drafts-list">
@@ -142,31 +134,23 @@ export function StoriesPage() {
                         </span>
                       </div>
                       <h2>
-                        <Link
+                        <StoryLink
                           className="editorial-heading-link"
-                          to={`/stories/${encodeURIComponent(draft.slug)}`}
-                          onMouseEnter={() =>
-                            prefetchStory(queryClient, draft.slug)
-                          }
-                          onFocus={() => prefetchStory(queryClient, draft.slug)}
+                          slug={draft.slug}
                         >
                           {draft.title}
-                        </Link>
+                        </StoryLink>
                       </h2>
                       <p className="account-subtext">{draft.excerpt}</p>
                     </div>
                     <div className="account-row-actions">
-                      <Link
+                      <StoryLink
                         className="secondary-button"
-                        to={`/stories/${encodeURIComponent(draft.slug)}`}
+                        slug={draft.slug}
                         aria-label={`View ${draft.title}`}
-                        onMouseEnter={() =>
-                          prefetchStory(queryClient, draft.slug)
-                        }
-                        onFocus={() => prefetchStory(queryClient, draft.slug)}
                       >
                         View
-                      </Link>
+                      </StoryLink>
                       <Link
                         className="secondary-button"
                         to={`/stories/${encodeURIComponent(draft.slug)}/edit`}
@@ -195,30 +179,19 @@ export function StoriesPage() {
             onAction={() => void storiesQuery.refetch()}
           />
         ) : isOutOfRangePage ? (
-          <div className="archive-empty" role="status">
-            <p className="eyebrow">Archive status</p>
-            <strong>Page {page} is out of range</strong>
-            <p>
-              There are no published stories on this page. Return to the first
-              page of the archive.
-            </p>
-            <button
-              className="content-state-action"
-              type="button"
-              onClick={() => handlePageChange(1)}
-            >
-              Return to page 1
-            </button>
-          </div>
+          <ArchiveEmpty
+            eyebrow="Archive status"
+            title={`Page ${page} is out of range`}
+            message="There are no published stories on this page. Return to the first page of the archive."
+            actionLabel="Return to page 1"
+            onAction={() => handlePageChange(1)}
+          />
         ) : stories.length === 0 ? (
-          <div className="archive-empty" role="status">
-            <p className="eyebrow">Archive status</p>
-            <strong>No stories published yet</strong>
-            <p>
-              Field notes, expedition logs, and build journals will appear here
-              once community members publish them.
-            </p>
-          </div>
+          <ArchiveEmpty
+            eyebrow="Archive status"
+            title="No stories published yet"
+            message="Field notes, expedition logs, and build journals will appear here once community members publish them."
+          />
         ) : (
           <>
             <div className="story-archive">
@@ -243,38 +216,25 @@ export function StoriesPage() {
                         </time>
                       </p>
                       <h2>
-                        <Link
+                        <StoryLink
                           className="editorial-heading-link"
-                          to={`/stories/${encodeURIComponent(story.slug)}`}
-                          onMouseEnter={() =>
-                            prefetchStory(queryClient, story.slug)
-                          }
-                          onFocus={() => prefetchStory(queryClient, story.slug)}
+                          slug={story.slug}
                         >
                           {story.title}
-                        </Link>
+                        </StoryLink>
                       </h2>
                       <p className="story-archive-excerpt">{story.excerpt}</p>
-                      <Link
-                        className="read-more-link"
-                        to={`/stories/${encodeURIComponent(story.slug)}`}
-                        onMouseEnter={() =>
-                          prefetchStory(queryClient, story.slug)
-                        }
-                        onFocus={() => prefetchStory(queryClient, story.slug)}
-                      >
+                      <StoryLink className="read-more-link" slug={story.slug}>
                         Read story <span aria-hidden="true">-&gt;</span>
-                      </Link>
+                      </StoryLink>
                     </div>
                     {story.coverImage ? (
-                      <Link
+                      <StoryLink
                         className="story-archive-cover"
-                        to={`/stories/${encodeURIComponent(story.slug)}`}
+                        slug={story.slug}
                         tabIndex={-1}
                         aria-hidden="true"
-                        onMouseEnter={() =>
-                          prefetchStory(queryClient, story.slug)
-                        }
+                        onFocus={undefined}
                       >
                         <img
                           src={story.coverImage.thumbUrl}
@@ -284,7 +244,7 @@ export function StoriesPage() {
                           decoding="async"
                           alt=""
                         />
-                      </Link>
+                      </StoryLink>
                     ) : null}
                     <div className="story-archive-author">
                       <PlayerHead

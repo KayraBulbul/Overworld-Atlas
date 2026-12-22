@@ -5,8 +5,7 @@ type ConfirmDialogProps = {
   title: string
   description: string
   confirmLabel: string
-  pendingLabel?: string
-  isPending?: boolean
+  isPending: boolean
   onConfirm: () => void
   onClose: () => void
 }
@@ -16,8 +15,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
-  pendingLabel = 'Deleting...',
-  isPending = false,
+  isPending,
   onConfirm,
   onClose,
 }: ConfirmDialogProps) {
@@ -50,7 +48,7 @@ export function ConfirmDialog({
           onClick={onConfirm}
           disabled={isPending}
         >
-          {isPending ? pendingLabel : confirmLabel}
+          {isPending ? 'Deleting...' : confirmLabel}
         </button>
       </div>
     </AccessDialog>

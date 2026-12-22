@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { formatStoryDate } from '../api/dateTime'
 import { parsePageParam } from '../api/pageParam'
+import { ArchiveEmpty } from '../components/content/ArchiveEmpty'
 import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
 import { PaginationNav } from '../components/content/PaginationNav'
+import { ToggleButton } from '../components/forms/ToggleButton'
 import { useAuth } from '../features/auth/authContext'
 import { ScreenshotLightbox } from '../features/screenshots/ScreenshotLightbox'
 import {
@@ -72,9 +74,7 @@ export function ScreenshotsPage() {
     : -1
   const fromList = activeIndex >= 0 ? screenshots[activeIndex] : null
 
-  const fallbackDetailQuery = useScreenshot(viewId, {
-    enabled: viewId.length > 0 && !fromList,
-  })
+  const fallbackDetailQuery = useScreenshot(viewId, !fromList)
   const activeScreenshot = fromList ?? fallbackDetailQuery.data ?? null
 
   function updateSearch(
@@ -125,8 +125,8 @@ export function ScreenshotsPage() {
     })
   }
 
-  const hasPrevious = activeIndex > 0
-  const hasNext = activeIndex >= 0 && activeIndex < screenshots.length - 1
+  const previous = screenshots[activeIndex - 1]
+  const next = fromList ? screenshots[activeIndex + 1] : undefined
 
   return (
     <>
@@ -146,16 +146,13 @@ export function ScreenshotsPage() {
             aria-label="Filter screenshots by dimension"
           >
             {dimensionFilters.map((option) => (
-              <button
-                key={option.value || 'all'}
-                className="secondary-button"
-                type="button"
-                aria-pressed={dimension === option.value}
-                data-active={dimension === option.value}
+              <ToggleButton
+                key={option.value}
+                pressed={dimension === option.value}
                 onClick={() => handleDimensionChange(option.value)}
               >
                 {option.label}
-              </button>
+              </ToggleButton>
             ))}
           </div>
 
@@ -185,43 +182,30 @@ export function ScreenshotsPage() {
             onAction={() => void screenshotsQuery.refetch()}
           />
         ) : isOutOfRangePage ? (
-          <div className="archive-empty" role="status">
-            <p className="eyebrow">Gallery status</p>
-            <strong>Page {page} is out of range</strong>
-            <p>
-              There are no screenshots on this page. Return to the first page of
-              the gallery.
-            </p>
-            <button
-              className="content-state-action"
-              type="button"
-              onClick={() => handlePageChange(1)}
-            >
-              Return to page 1
-            </button>
-          </div>
+          <ArchiveEmpty
+            eyebrow="Gallery status"
+            title={`Page ${page} is out of range`}
+            message="There are no screenshots on this page. Return to the first page of the gallery."
+            actionLabel="Return to page 1"
+            onAction={() => handlePageChange(1)}
+          />
         ) : screenshots.length === 0 ? (
-          <div className="archive-empty" role="status">
-            <p className="eyebrow">Gallery status</p>
-            <strong>
-              {dimension
+          <ArchiveEmpty
+            eyebrow="Gallery status"
+            title={
+              dimension
                 ? `No ${dimensionLabels[dimension]} screenshots yet`
-                : 'No screenshots yet'}
-            </strong>
-            <p>
-              {dimension
+                : 'No screenshots yet'
+            }
+            message={
+              dimension
                 ? 'Try switching to All realms or upload the first capture from this dimension.'
-                : 'No screenshots have been shared yet.'}
-            </p>
-            {dimension ? (
-              <button
-                className="content-state-action"
-                type="button"
-                onClick={() => handleDimensionChange('')}
-              >
-                Show all realms
-              </button>
-            ) : canAuthor ? (
+                : 'No screenshots have been shared yet.'
+            }
+            actionLabel={dimension ? 'Show all realms' : undefined}
+            onAction={() => handleDimensionChange('')}
+          >
+            {!dimension && canAuthor ? (
               <button
                 className="primary-button"
                 type="button"
@@ -230,7 +214,7 @@ export function ScreenshotsPage() {
                 Upload first screenshot
               </button>
             ) : null}
-          </div>
+          </ArchiveEmpty>
         ) : (
           <>
             <div
@@ -336,26 +320,14 @@ export function ScreenshotsPage() {
       <ScreenshotLightbox
         open={viewId.length > 0}
         screenshot={activeScreenshot}
-        isLoading={
-          viewId.length > 0 && !fromList && fallbackDetailQuery.isPending
-        }
+        isLoading={!fromList && fallbackDetailQuery.isPending}
         errorMessage={
-          viewId.length > 0 && !fromList && fallbackDetailQuery.isError
+          !fromList && fallbackDetailQuery.isError
             ? 'This screenshot does not exist or may have been deleted.'
             : null
         }
-        hasPrevious={hasPrevious}
-        hasNext={hasNext}
-        onPrevious={
-          hasPrevious
-            ? () => openLightbox(screenshots[activeIndex - 1].id, true)
-            : undefined
-        }
-        onNext={
-          hasNext
-            ? () => openLightbox(screenshots[activeIndex + 1].id, true)
-            : undefined
-        }
+        onPrevious={previous && (() => openLightbox(previous.id, true))}
+        onNext={next && (() => openLightbox(next.id, true))}
         onClose={closeLightbox}
       />
     </>

@@ -54,51 +54,46 @@ async function parseError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, code, message)
 }
 
+export function describeError(error: unknown, fallback: string): string {
+  return error instanceof ApiError ? error.message : fallback
+}
+
+async function request(path: string, init: RequestInit): Promise<Response> {
+  const response = await fetch(`${apiBaseUrl()}${path}`, {
+    credentials: 'include',
+    ...init,
+  })
+  if (!response.ok) {
+    throw await parseError(response)
+  }
+  return response
+}
+
 export async function fetchApi<T>(
   path: string,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetch(`${apiBaseUrl()}${path}`, {
+  const response = await request(path, {
     headers: { Accept: 'application/json' },
-    credentials: 'include',
     signal,
   })
-
-  if (!response.ok) {
-    throw await parseError(response)
-  }
-
   return (await response.json()) as T
 }
 
-export async function mutateApi<TResponse = void, TBody = unknown>(
+export async function mutateApi<T = void>(
   path: string,
   method: 'POST' | 'PATCH' | 'DELETE',
-  body?: TBody,
-  signal?: AbortSignal,
-): Promise<TResponse> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-  }
+  body?: unknown,
+): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
   }
 
-  const response = await fetch(`${apiBaseUrl()}${path}`, {
+  const response = await request(path, {
     method,
     headers,
-    credentials: 'include',
     body: body !== undefined ? JSON.stringify(body) : undefined,
-    signal,
   })
-
-  if (!response.ok) {
-    throw await parseError(response)
-  }
-
-  if (response.status === 204) {
-    return undefined as TResponse
-  }
-
-  return (await response.json()) as TResponse
+  return (response.status === 204 ? undefined : await response.json()) as T
 }

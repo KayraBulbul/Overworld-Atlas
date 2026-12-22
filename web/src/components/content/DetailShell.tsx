@@ -1,13 +1,22 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../../api/client'
+import { ArchiveEmpty } from './ArchiveEmpty'
 import { ContentState } from './ContentState'
 
-export function splitParagraphs(text: string) {
-  return text
+export function DetailBody({ text }: { text: string }) {
+  const paragraphs = text
     .split(/\n{2,}/)
     .map((paragraph) => paragraph.trim())
-    .filter((paragraph) => paragraph.length > 0)
+    .filter(Boolean)
+
+  return (
+    <div className="detail-body">
+      {paragraphs.map((paragraph, index) => (
+        <p key={index}>{paragraph}</p>
+      ))}
+    </div>
+  )
 }
 
 type DetailShellProps<T> = {
@@ -61,14 +70,15 @@ export function DetailShell<T>({
           message={loadingMessage}
         />
       ) : query.isError && isNotFound ? (
-        <div className="archive-empty" role="status">
-          <p className="eyebrow">404 / Not found</p>
-          <strong>{notFoundTitle}</strong>
-          <p>{notFoundMessage}</p>
+        <ArchiveEmpty
+          eyebrow="404 / Not found"
+          title={notFoundTitle}
+          message={notFoundMessage}
+        >
           <Link className="text-link" to={backTo}>
             {notFoundLinkLabel}
           </Link>
-        </div>
+        </ArchiveEmpty>
       ) : query.isError && !query.data ? (
         <ContentState
           kind="error"

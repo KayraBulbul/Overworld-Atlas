@@ -1,35 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-
-type CopyState = 'idle' | 'copied' | 'failed'
+import { useCopyToClipboard } from './useCopyToClipboard'
 
 export function CopyServerAddressButton({ address }: { address: string }) {
-  const [copyState, setCopyState] = useState<CopyState>('idle')
-  const resetTimer = useRef<number | undefined>(undefined)
-
-  useEffect(() => {
-    return () => {
-      window.clearTimeout(resetTimer.current)
-    }
-  }, [])
-
-  async function copyAddress() {
-    window.clearTimeout(resetTimer.current)
-
-    try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error('Clipboard API unavailable')
-      }
-
-      await navigator.clipboard.writeText(address)
-      setCopyState('copied')
-    } catch {
-      setCopyState('failed')
-    }
-
-    resetTimer.current = window.setTimeout(() => {
-      setCopyState('idle')
-    }, 2200)
-  }
+  const { copyState, copy } = useCopyToClipboard(2200)
 
   const feedback =
     copyState === 'copied'
@@ -39,7 +11,11 @@ export function CopyServerAddressButton({ address }: { address: string }) {
         : address
 
   return (
-    <button className="copy-address-button" type="button" onClick={copyAddress}>
+    <button
+      className="copy-address-button"
+      type="button"
+      onClick={() => void copy(address)}
+    >
       <span>
         <small>Server address</small>
         <strong>{feedback}</strong>
