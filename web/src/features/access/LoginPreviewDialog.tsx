@@ -3,9 +3,9 @@ import { AccessDialog } from './AccessDialog'
 
 type LoginPreviewDialogProps = {
   open: boolean
-  authError?: string | null
-  nextPath?: string
-  onSwitchToJoin?: () => void
+  authError: string | null
+  nextPath: string
+  onSwitchToJoin: () => void
   onOpenChange: (open: boolean) => void
 }
 
@@ -51,7 +51,7 @@ function describeAuthError(code: string): {
 export function LoginPreviewDialog({
   open,
   authError,
-  nextPath = '/account',
+  nextPath,
   onSwitchToJoin,
   onOpenChange,
 }: LoginPreviewDialogProps) {
@@ -73,7 +73,7 @@ export function LoginPreviewDialog({
         <div className="auth-error-notice" role="alert">
           <strong>{errorNotice.title}</strong>
           <p>{errorNotice.body}</p>
-          {errorNotice.suggestJoin && onSwitchToJoin ? (
+          {errorNotice.suggestJoin ? (
             <button
               className="secondary-button"
               type="button"

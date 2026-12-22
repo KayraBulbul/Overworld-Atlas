@@ -1,11 +1,11 @@
 import { useEffect, useRef, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { ArchiveEmpty } from '../components/content/ArchiveEmpty'
 import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
 import { PaginationNav } from '../components/content/PaginationNav'
 import { usePlayers } from '../features/players/usePlayers'
 import { PlayerHead } from '../features/server-status/PlayerHead'
-import { getServerStatusPresentation } from '../features/server-status/serverStatusPresentation'
 import { useServerStatus } from '../features/server-status/useServerStatus'
 import { parsePageParam } from '../api/pageParam'
 
@@ -33,15 +33,7 @@ export function PlayersPage() {
     pageSize: playersPageSize,
     search: activeSearch,
   })
-  const statusQuery = useServerStatus()
-  const status = getServerStatusPresentation(
-    statusQuery.data,
-    statusQuery.isPending
-      ? 'loading'
-      : statusQuery.isError && !statusQuery.data
-        ? 'error'
-        : 'success',
-  )
+  const { status, isPending: isStatusPending } = useServerStatus()
 
   const confirmedOnlineUuids = new Set(
     status.confirmedPlayers.map((player) => normalizeUuid(player.uuid)),
@@ -91,7 +83,7 @@ export function PlayersPage() {
         <div
           className="directory-status-banner"
           role="status"
-          aria-busy={statusQuery.isPending ? true : undefined}
+          aria-busy={isStatusPending ? true : undefined}
         >
           <p>
             <span
@@ -157,44 +149,29 @@ export function PlayersPage() {
             onAction={() => void playersQuery.refetch()}
           />
         ) : isOutOfRangePage ? (
-          <div className="archive-empty" role="status">
-            <p className="eyebrow">Directory status</p>
-            <strong>Page {page} is out of range</strong>
-            <p>
-              There are no player entries on this page. Return to the first page
-              of the directory.
-            </p>
-            <button
-              className="content-state-action"
-              type="button"
-              onClick={() => updateParams(1, activeSearch)}
-            >
-              Return to page 1
-            </button>
-          </div>
+          <ArchiveEmpty
+            eyebrow="Directory status"
+            title={`Page ${page} is out of range`}
+            message="There are no player entries on this page. Return to the first page of the directory."
+            actionLabel="Return to page 1"
+            onAction={() => updateParams(1, activeSearch)}
+          />
         ) : players.length === 0 ? (
-          <div className="archive-empty" role="status">
-            <p className="eyebrow">Directory status</p>
-            <strong>
-              {activeSearch
+          <ArchiveEmpty
+            eyebrow="Directory status"
+            title={
+              activeSearch
                 ? 'No matching players found'
-                : 'No players recorded yet'}
-            </strong>
-            <p>
-              {activeSearch
+                : 'No players recorded yet'
+            }
+            message={
+              activeSearch
                 ? `No community profiles matched "${activeSearch}". Try a different username or clear the search filter.`
-                : 'Community profiles will appear here as members are added to the Overworld Atlas directory.'}
-            </p>
-            {activeSearch ? (
-              <button
-                className="content-state-action"
-                type="button"
-                onClick={handleClearSearch}
-              >
-                Clear search
-              </button>
-            ) : null}
-          </div>
+                : 'Community profiles will appear here as members are added to the Overworld Atlas directory.'
+            }
+            actionLabel={activeSearch ? 'Clear search' : undefined}
+            onAction={handleClearSearch}
+          />
         ) : (
           <>
             <div className="player-ledger">

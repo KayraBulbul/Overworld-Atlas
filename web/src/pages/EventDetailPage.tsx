@@ -1,6 +1,6 @@
 import { Link, useParams } from 'react-router-dom'
 import { formatEventFullDate, formatEventTimeRange } from '../api/dateTime'
-import { DetailShell, splitParagraphs } from '../components/content/DetailShell'
+import { DetailBody, DetailShell } from '../components/content/DetailShell'
 import { useEvent } from '../features/events/useEvents'
 import { PlayerHead } from '../features/server-status/PlayerHead'
 
@@ -71,11 +71,7 @@ export function EventDetailPage() {
             </span>
           </time>
 
-          <div className="detail-body">
-            {splitParagraphs(event.description).map((paragraph, index) => (
-              <p key={index}>{paragraph}</p>
-            ))}
-          </div>
+          <DetailBody text={event.description} />
         </article>
       )}
     </DetailShell>

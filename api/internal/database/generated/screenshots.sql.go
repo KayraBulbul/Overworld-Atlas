@@ -34,24 +34,7 @@ INSERT INTO screenshots (
 VALUES (
   $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17
 )
-RETURNING
-  screenshot_id,
-  uploader_id,
-  title,
-  caption,
-  object_key,
-  thumb_key,
-  content_type,
-  size_bytes,
-  width,
-  height,
-  taken_at,
-  dimension,
-  coord_x,
-  coord_y,
-  coord_z,
-  created_at,
-  updated_at
+RETURNING screenshot_id, uploader_id, title, caption, object_key, thumb_key, content_type, size_bytes, width, height, taken_at, dimension, coord_x, coord_y, coord_z, created_at, updated_at
 `
 
 type CreateScreenshotParams struct {
@@ -129,23 +112,7 @@ func (q *Queries) DeleteScreenshot(ctx context.Context, screenshotID pgtype.UUID
 
 const getPageOfScreenshots = `-- name: GetPageOfScreenshots :many
 SELECT
-  sc.screenshot_id,
-  sc.uploader_id,
-  sc.title,
-  sc.caption,
-  sc.object_key,
-  sc.thumb_key,
-  sc.content_type,
-  sc.size_bytes,
-  sc.width,
-  sc.height,
-  sc.taken_at,
-  sc.dimension,
-  sc.coord_x,
-  sc.coord_y,
-  sc.coord_z,
-  sc.created_at,
-  sc.updated_at,
+  sc.screenshot_id, sc.uploader_id, sc.title, sc.caption, sc.object_key, sc.thumb_key, sc.content_type, sc.size_bytes, sc.width, sc.height, sc.taken_at, sc.dimension, sc.coord_x, sc.coord_y, sc.coord_z, sc.created_at, sc.updated_at,
   p.minecraft_id,
   p.username
 FROM screenshots AS sc
@@ -161,25 +128,9 @@ type GetPageOfScreenshotsParams struct {
 }
 
 type GetPageOfScreenshotsRow struct {
-	ScreenshotID pgtype.UUID        `json:"screenshot_id"`
-	UploaderID   pgtype.UUID        `json:"uploader_id"`
-	Title        string             `json:"title"`
-	Caption      string             `json:"caption"`
-	ObjectKey    string             `json:"object_key"`
-	ThumbKey     string             `json:"thumb_key"`
-	ContentType  string             `json:"content_type"`
-	SizeBytes    int64              `json:"size_bytes"`
-	Width        int32              `json:"width"`
-	Height       int32              `json:"height"`
-	TakenAt      pgtype.Timestamptz `json:"taken_at"`
-	Dimension    pgtype.Text        `json:"dimension"`
-	CoordX       pgtype.Int4        `json:"coord_x"`
-	CoordY       pgtype.Int4        `json:"coord_y"`
-	CoordZ       pgtype.Int4        `json:"coord_z"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-	MinecraftID  pgtype.UUID        `json:"minecraft_id"`
-	Username     string             `json:"username"`
+	Screenshot  Screenshot  `json:"screenshot"`
+	MinecraftID pgtype.UUID `json:"minecraft_id"`
+	Username    string      `json:"username"`
 }
 
 func (q *Queries) GetPageOfScreenshots(ctx context.Context, arg GetPageOfScreenshotsParams) ([]GetPageOfScreenshotsRow, error) {
@@ -192,23 +143,23 @@ func (q *Queries) GetPageOfScreenshots(ctx context.Context, arg GetPageOfScreens
 	for rows.Next() {
 		var i GetPageOfScreenshotsRow
 		if err := rows.Scan(
-			&i.ScreenshotID,
-			&i.UploaderID,
-			&i.Title,
-			&i.Caption,
-			&i.ObjectKey,
-			&i.ThumbKey,
-			&i.ContentType,
-			&i.SizeBytes,
-			&i.Width,
-			&i.Height,
-			&i.TakenAt,
-			&i.Dimension,
-			&i.CoordX,
-			&i.CoordY,
-			&i.CoordZ,
-			&i.CreatedAt,
-			&i.UpdatedAt,
+			&i.Screenshot.ScreenshotID,
+			&i.Screenshot.UploaderID,
+			&i.Screenshot.Title,
+			&i.Screenshot.Caption,
+			&i.Screenshot.ObjectKey,
+			&i.Screenshot.ThumbKey,
+			&i.Screenshot.ContentType,
+			&i.Screenshot.SizeBytes,
+			&i.Screenshot.Width,
+			&i.Screenshot.Height,
+			&i.Screenshot.TakenAt,
+			&i.Screenshot.Dimension,
+			&i.Screenshot.CoordX,
+			&i.Screenshot.CoordY,
+			&i.Screenshot.CoordZ,
+			&i.Screenshot.CreatedAt,
+			&i.Screenshot.UpdatedAt,
 			&i.MinecraftID,
 			&i.Username,
 		); err != nil {
@@ -224,23 +175,7 @@ func (q *Queries) GetPageOfScreenshots(ctx context.Context, arg GetPageOfScreens
 
 const getPageOfScreenshotsByDimension = `-- name: GetPageOfScreenshotsByDimension :many
 SELECT
-  sc.screenshot_id,
-  sc.uploader_id,
-  sc.title,
-  sc.caption,
-  sc.object_key,
-  sc.thumb_key,
-  sc.content_type,
-  sc.size_bytes,
-  sc.width,
-  sc.height,
-  sc.taken_at,
-  sc.dimension,
-  sc.coord_x,
-  sc.coord_y,
-  sc.coord_z,
-  sc.created_at,
-  sc.updated_at,
+  sc.screenshot_id, sc.uploader_id, sc.title, sc.caption, sc.object_key, sc.thumb_key, sc.content_type, sc.size_bytes, sc.width, sc.height, sc.taken_at, sc.dimension, sc.coord_x, sc.coord_y, sc.coord_z, sc.created_at, sc.updated_at,
   p.minecraft_id,
   p.username
 FROM screenshots AS sc
@@ -258,25 +193,9 @@ type GetPageOfScreenshotsByDimensionParams struct {
 }
 
 type GetPageOfScreenshotsByDimensionRow struct {
-	ScreenshotID pgtype.UUID        `json:"screenshot_id"`
-	UploaderID   pgtype.UUID        `json:"uploader_id"`
-	Title        string             `json:"title"`
-	Caption      string             `json:"caption"`
-	ObjectKey    string             `json:"object_key"`
-	ThumbKey     string             `json:"thumb_key"`
-	ContentType  string             `json:"content_type"`
-	SizeBytes    int64              `json:"size_bytes"`
-	Width        int32              `json:"width"`
-	Height       int32              `json:"height"`
-	TakenAt      pgtype.Timestamptz `json:"taken_at"`
-	Dimension    pgtype.Text        `json:"dimension"`
-	CoordX       pgtype.Int4        `json:"coord_x"`
-	CoordY       pgtype.Int4        `json:"coord_y"`
-	CoordZ       pgtype.Int4        `json:"coord_z"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-	MinecraftID  pgtype.UUID        `json:"minecraft_id"`
-	Username     string             `json:"username"`
+	Screenshot  Screenshot  `json:"screenshot"`
+	MinecraftID pgtype.UUID `json:"minecraft_id"`
+	Username    string      `json:"username"`
 }
 
 func (q *Queries) GetPageOfScreenshotsByDimension(ctx context.Context, arg GetPageOfScreenshotsByDimensionParams) ([]GetPageOfScreenshotsByDimensionRow, error) {
@@ -289,23 +208,23 @@ func (q *Queries) GetPageOfScreenshotsByDimension(ctx context.Context, arg GetPa
 	for rows.Next() {
 		var i GetPageOfScreenshotsByDimensionRow
 		if err := rows.Scan(
-			&i.ScreenshotID,
-			&i.UploaderID,
-			&i.Title,
-			&i.Caption,
-			&i.ObjectKey,
-			&i.ThumbKey,
-			&i.ContentType,
-			&i.SizeBytes,
-			&i.Width,
-			&i.Height,
-			&i.TakenAt,
-			&i.Dimension,
-			&i.CoordX,
-			&i.CoordY,
-			&i.CoordZ,
-			&i.CreatedAt,
-			&i.UpdatedAt,
+			&i.Screenshot.ScreenshotID,
+			&i.Screenshot.UploaderID,
+			&i.Screenshot.Title,
+			&i.Screenshot.Caption,
+			&i.Screenshot.ObjectKey,
+			&i.Screenshot.ThumbKey,
+			&i.Screenshot.ContentType,
+			&i.Screenshot.SizeBytes,
+			&i.Screenshot.Width,
+			&i.Screenshot.Height,
+			&i.Screenshot.TakenAt,
+			&i.Screenshot.Dimension,
+			&i.Screenshot.CoordX,
+			&i.Screenshot.CoordY,
+			&i.Screenshot.CoordZ,
+			&i.Screenshot.CreatedAt,
+			&i.Screenshot.UpdatedAt,
 			&i.MinecraftID,
 			&i.Username,
 		); err != nil {
@@ -321,23 +240,7 @@ func (q *Queries) GetPageOfScreenshotsByDimension(ctx context.Context, arg GetPa
 
 const getScreenshotByID = `-- name: GetScreenshotByID :one
 SELECT
-  sc.screenshot_id,
-  sc.uploader_id,
-  sc.title,
-  sc.caption,
-  sc.object_key,
-  sc.thumb_key,
-  sc.content_type,
-  sc.size_bytes,
-  sc.width,
-  sc.height,
-  sc.taken_at,
-  sc.dimension,
-  sc.coord_x,
-  sc.coord_y,
-  sc.coord_z,
-  sc.created_at,
-  sc.updated_at,
+  sc.screenshot_id, sc.uploader_id, sc.title, sc.caption, sc.object_key, sc.thumb_key, sc.content_type, sc.size_bytes, sc.width, sc.height, sc.taken_at, sc.dimension, sc.coord_x, sc.coord_y, sc.coord_z, sc.created_at, sc.updated_at,
   p.minecraft_id,
   p.username
 FROM screenshots AS sc
@@ -347,48 +250,32 @@ WHERE sc.screenshot_id = $1
 `
 
 type GetScreenshotByIDRow struct {
-	ScreenshotID pgtype.UUID        `json:"screenshot_id"`
-	UploaderID   pgtype.UUID        `json:"uploader_id"`
-	Title        string             `json:"title"`
-	Caption      string             `json:"caption"`
-	ObjectKey    string             `json:"object_key"`
-	ThumbKey     string             `json:"thumb_key"`
-	ContentType  string             `json:"content_type"`
-	SizeBytes    int64              `json:"size_bytes"`
-	Width        int32              `json:"width"`
-	Height       int32              `json:"height"`
-	TakenAt      pgtype.Timestamptz `json:"taken_at"`
-	Dimension    pgtype.Text        `json:"dimension"`
-	CoordX       pgtype.Int4        `json:"coord_x"`
-	CoordY       pgtype.Int4        `json:"coord_y"`
-	CoordZ       pgtype.Int4        `json:"coord_z"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-	MinecraftID  pgtype.UUID        `json:"minecraft_id"`
-	Username     string             `json:"username"`
+	Screenshot  Screenshot  `json:"screenshot"`
+	MinecraftID pgtype.UUID `json:"minecraft_id"`
+	Username    string      `json:"username"`
 }
 
 func (q *Queries) GetScreenshotByID(ctx context.Context, screenshotID pgtype.UUID) (GetScreenshotByIDRow, error) {
 	row := q.db.QueryRow(ctx, getScreenshotByID, screenshotID)
 	var i GetScreenshotByIDRow
 	err := row.Scan(
-		&i.ScreenshotID,
-		&i.UploaderID,
-		&i.Title,
-		&i.Caption,
-		&i.ObjectKey,
-		&i.ThumbKey,
-		&i.ContentType,
-		&i.SizeBytes,
-		&i.Width,
-		&i.Height,
-		&i.TakenAt,
-		&i.Dimension,
-		&i.CoordX,
-		&i.CoordY,
-		&i.CoordZ,
-		&i.CreatedAt,
-		&i.UpdatedAt,
+		&i.Screenshot.ScreenshotID,
+		&i.Screenshot.UploaderID,
+		&i.Screenshot.Title,
+		&i.Screenshot.Caption,
+		&i.Screenshot.ObjectKey,
+		&i.Screenshot.ThumbKey,
+		&i.Screenshot.ContentType,
+		&i.Screenshot.SizeBytes,
+		&i.Screenshot.Width,
+		&i.Screenshot.Height,
+		&i.Screenshot.TakenAt,
+		&i.Screenshot.Dimension,
+		&i.Screenshot.CoordX,
+		&i.Screenshot.CoordY,
+		&i.Screenshot.CoordZ,
+		&i.Screenshot.CreatedAt,
+		&i.Screenshot.UpdatedAt,
 		&i.MinecraftID,
 		&i.Username,
 	)
@@ -422,23 +309,7 @@ func (q *Queries) GetScreenshotCountByDimension(ctx context.Context, dimension p
 
 const listScreenshotsByUploader = `-- name: ListScreenshotsByUploader :many
 SELECT
-  sc.screenshot_id,
-  sc.uploader_id,
-  sc.title,
-  sc.caption,
-  sc.object_key,
-  sc.thumb_key,
-  sc.content_type,
-  sc.size_bytes,
-  sc.width,
-  sc.height,
-  sc.taken_at,
-  sc.dimension,
-  sc.coord_x,
-  sc.coord_y,
-  sc.coord_z,
-  sc.created_at,
-  sc.updated_at,
+  sc.screenshot_id, sc.uploader_id, sc.title, sc.caption, sc.object_key, sc.thumb_key, sc.content_type, sc.size_bytes, sc.width, sc.height, sc.taken_at, sc.dimension, sc.coord_x, sc.coord_y, sc.coord_z, sc.created_at, sc.updated_at,
   p.minecraft_id,
   p.username
 FROM screenshots AS sc
@@ -450,25 +321,9 @@ LIMIT 200
 `
 
 type ListScreenshotsByUploaderRow struct {
-	ScreenshotID pgtype.UUID        `json:"screenshot_id"`
-	UploaderID   pgtype.UUID        `json:"uploader_id"`
-	Title        string             `json:"title"`
-	Caption      string             `json:"caption"`
-	ObjectKey    string             `json:"object_key"`
-	ThumbKey     string             `json:"thumb_key"`
-	ContentType  string             `json:"content_type"`
-	SizeBytes    int64              `json:"size_bytes"`
-	Width        int32              `json:"width"`
-	Height       int32              `json:"height"`
-	TakenAt      pgtype.Timestamptz `json:"taken_at"`
-	Dimension    pgtype.Text        `json:"dimension"`
-	CoordX       pgtype.Int4        `json:"coord_x"`
-	CoordY       pgtype.Int4        `json:"coord_y"`
-	CoordZ       pgtype.Int4        `json:"coord_z"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-	MinecraftID  pgtype.UUID        `json:"minecraft_id"`
-	Username     string             `json:"username"`
+	Screenshot  Screenshot  `json:"screenshot"`
+	MinecraftID pgtype.UUID `json:"minecraft_id"`
+	Username    string      `json:"username"`
 }
 
 func (q *Queries) ListScreenshotsByUploader(ctx context.Context, uploaderID pgtype.UUID) ([]ListScreenshotsByUploaderRow, error) {
@@ -481,23 +336,23 @@ func (q *Queries) ListScreenshotsByUploader(ctx context.Context, uploaderID pgty
 	for rows.Next() {
 		var i ListScreenshotsByUploaderRow
 		if err := rows.Scan(
-			&i.ScreenshotID,
-			&i.UploaderID,
-			&i.Title,
-			&i.Caption,
-			&i.ObjectKey,
-			&i.ThumbKey,
-			&i.ContentType,
-			&i.SizeBytes,
-			&i.Width,
-			&i.Height,
-			&i.TakenAt,
-			&i.Dimension,
-			&i.CoordX,
-			&i.CoordY,
-			&i.CoordZ,
-			&i.CreatedAt,
-			&i.UpdatedAt,
+			&i.Screenshot.ScreenshotID,
+			&i.Screenshot.UploaderID,
+			&i.Screenshot.Title,
+			&i.Screenshot.Caption,
+			&i.Screenshot.ObjectKey,
+			&i.Screenshot.ThumbKey,
+			&i.Screenshot.ContentType,
+			&i.Screenshot.SizeBytes,
+			&i.Screenshot.Width,
+			&i.Screenshot.Height,
+			&i.Screenshot.TakenAt,
+			&i.Screenshot.Dimension,
+			&i.Screenshot.CoordX,
+			&i.Screenshot.CoordY,
+			&i.Screenshot.CoordZ,
+			&i.Screenshot.CreatedAt,
+			&i.Screenshot.UpdatedAt,
 			&i.MinecraftID,
 			&i.Username,
 		); err != nil {
@@ -523,24 +378,7 @@ SET
   coord_z = $8,
   updated_at = $9
 WHERE screenshot_id = $1
-RETURNING
-  screenshot_id,
-  uploader_id,
-  title,
-  caption,
-  object_key,
-  thumb_key,
-  content_type,
-  size_bytes,
-  width,
-  height,
-  taken_at,
-  dimension,
-  coord_x,
-  coord_y,
-  coord_z,
-  created_at,
-  updated_at
+RETURNING screenshot_id, uploader_id, title, caption, object_key, thumb_key, content_type, size_bytes, width, height, taken_at, dimension, coord_x, coord_y, coord_z, created_at, updated_at
 `
 
 type UpdateScreenshotParams struct {

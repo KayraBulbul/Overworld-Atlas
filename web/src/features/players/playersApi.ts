@@ -17,7 +17,7 @@ export type FetchPlayersParams = {
 export function fetchPlayers(
   { page = 1, pageSize = 12, search = '' }: FetchPlayersParams = {},
   signal?: AbortSignal,
-): Promise<PlayersPage> {
+) {
   const params = new URLSearchParams({
     page: String(page),
     page_size: String(pageSize),
@@ -28,5 +28,5 @@ export function fetchPlayers(
     params.set('search', trimmedSearch)
   }
 
-  return fetchApi<PlayersPage>(`/players?${params.toString()}`, signal)
+  return fetchApi<PlayersPage>(`/players?${params}`, signal)
 }

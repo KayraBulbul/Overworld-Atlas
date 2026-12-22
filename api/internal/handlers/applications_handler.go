@@ -2,9 +2,7 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -137,75 +135,52 @@ func pgUUIDPtr(v pgtype.UUID) *string {
 	return &s
 }
 
-func accountApplicationFromRow(
-	id pgtype.UUID,
-	mcUsername string,
-	mcUUID pgtype.UUID,
-	intro string,
-	rulesAcceptedAt pgtype.Timestamptz,
-	status string,
-	decisionReason pgtype.Text,
-	reviewedAt, createdAt, updatedAt pgtype.Timestamptz,
-) AccountApplication {
+func accountApplicationFromRow(row database.ListApplicationsByUserIDRow) AccountApplication {
 	return AccountApplication{
-		ApplicationID:     auth.FormatUUID(id),
-		MinecraftUsername: mcUsername,
-		MinecraftUUID:     pgUUIDPtr(mcUUID),
-		Introduction:      intro,
-		RulesAcceptedAt:   rulesAcceptedAt,
-		Status:            status,
-		DecisionReason:    pgTextPtr(decisionReason),
-		ReviewedAt:        reviewedAt,
-		CreatedAt:         createdAt,
-		UpdatedAt:         updatedAt,
+		ApplicationID:     auth.FormatUUID(row.ApplicationID),
+		MinecraftUsername: row.MinecraftUsername,
+		MinecraftUUID:     pgUUIDPtr(row.MinecraftUuid),
+		Introduction:      row.Introduction,
+		RulesAcceptedAt:   row.RulesAcceptedAt,
+		Status:            row.Status,
+		DecisionReason:    pgTextPtr(row.DecisionReason),
+		ReviewedAt:        row.ReviewedAt,
+		CreatedAt:         row.CreatedAt,
+		UpdatedAt:         row.UpdatedAt,
 	}
 }
 
-func adminApplicationFromRow(
-	id, userID pgtype.UUID,
-	mcUsername string,
-	mcUUID pgtype.UUID,
-	intro string,
-	rulesAcceptedAt pgtype.Timestamptz,
-	status string,
-	decisionReason, adminNote pgtype.Text,
-	reviewedBy pgtype.UUID,
-	reviewedAt, createdAt, updatedAt pgtype.Timestamptz,
-	discordID, discordUsername string,
-	discordGlobalName, discordAvatar pgtype.Text,
-	userRole string,
-	reviewerUsername, reviewerGlobalName pgtype.Text,
-) AdminApplication {
+func adminApplicationFromRow(row database.GetAdminApplicationByIDRow) AdminApplication {
 	var reviewer *AdminApplicationReviewer
-	if reviewedBy.Valid && reviewerUsername.Valid {
+	if row.ReviewedBy.Valid && row.ReviewerDiscordUsername.Valid {
 		reviewer = &AdminApplicationReviewer{
-			UserID:            auth.FormatUUID(reviewedBy),
-			DiscordUsername:   reviewerUsername.String,
-			DiscordGlobalName: pgTextPtr(reviewerGlobalName),
+			UserID:            auth.FormatUUID(row.ReviewedBy),
+			DiscordUsername:   row.ReviewerDiscordUsername.String,
+			DiscordGlobalName: pgTextPtr(row.ReviewerDiscordGlobalName),
 		}
 	}
 
 	return AdminApplication{
-		ApplicationID: auth.FormatUUID(id),
+		ApplicationID: auth.FormatUUID(row.ApplicationID),
 		Applicant: AdminApplicationApplicant{
-			UserID:            auth.FormatUUID(userID),
-			DiscordID:         discordID,
-			DiscordUsername:   discordUsername,
-			DiscordGlobalName: pgTextPtr(discordGlobalName),
-			DiscordAvatarURL:  buildDiscordAvatarURL(discordID, pgTextPtr(discordAvatar)),
-			Role:              userRole,
+			UserID:            auth.FormatUUID(row.UserID),
+			DiscordID:         row.DiscordID,
+			DiscordUsername:   row.DiscordUsername,
+			DiscordGlobalName: pgTextPtr(row.DiscordGlobalName),
+			DiscordAvatarURL:  buildDiscordAvatarURL(row.DiscordID, pgTextPtr(row.DiscordAvatar)),
+			Role:              row.UserRole,
 		},
-		MinecraftUsername: mcUsername,
-		MinecraftUUID:     pgUUIDPtr(mcUUID),
-		Introduction:      intro,
-		RulesAcceptedAt:   rulesAcceptedAt,
-		Status:            status,
-		DecisionReason:    pgTextPtr(decisionReason),
-		AdminNote:         pgTextPtr(adminNote),
+		MinecraftUsername: row.MinecraftUsername,
+		MinecraftUUID:     pgUUIDPtr(row.MinecraftUuid),
+		Introduction:      row.Introduction,
+		RulesAcceptedAt:   row.RulesAcceptedAt,
+		Status:            row.Status,
+		DecisionReason:    pgTextPtr(row.DecisionReason),
+		AdminNote:         pgTextPtr(row.AdminNote),
 		Reviewer:          reviewer,
-		ReviewedAt:        reviewedAt,
-		CreatedAt:         createdAt,
-		UpdatedAt:         updatedAt,
+		ReviewedAt:        row.ReviewedAt,
+		CreatedAt:         row.CreatedAt,
+		UpdatedAt:         row.UpdatedAt,
 	}
 }
 
@@ -243,35 +218,6 @@ func validateReviewNotes(decisionReason, adminNote *string) (pgtype.Text, pgtype
 	return reason, note, ""
 }
 
-func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	if r.Body == nil || r.ContentLength == 0 {
-		return true
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-
-	if err := dec.Decode(dst); err != nil {
-		if errors.Is(err, io.EOF) {
-			return true
-		}
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
-			respond.WithError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body is too large.")
-			return false
-		}
-		respond.WithError(w, http.StatusBadRequest, "validation_error", "Invalid JSON request body.")
-		return false
-	}
-
-	var trailing any
-	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
-		respond.WithError(w, http.StatusBadRequest, "validation_error", "Request body must contain a single JSON object.")
-		return false
-	}
-	return true
-}
-
 // resolveApplicationMinecraftProfile resolves a username locally or via Mojang with graceful fallback
 // when Mojang is unreachable, while rejecting non-existent Java accounts (404) or usernames already
 // linked to another Overworld Atlas member (409).
@@ -281,16 +227,25 @@ func (h *ApplicationsHandler) resolveApplicationMinecraftProfile(
 	username string,
 	ignoreUserID pgtype.UUID,
 ) (canonicalUsername string, resolvedUUID pgtype.UUID, ok bool) {
+	// linkedElsewhere reports, after writing the response, that playerID belongs to another
+	// account or that ownership could not be checked.
+	linkedElsewhere := func(playerID pgtype.UUID, lookupErrMsg string) bool {
+		owner, err := h.queries.GetUserByPlayerID(ctx, playerID)
+		if err == nil && (!ignoreUserID.Valid || owner.UserID.Bytes != ignoreUserID.Bytes) {
+			respond.WithError(w, http.StatusConflict, "player_already_linked", "That Minecraft account is already linked to an existing member. Try logging in with Discord instead.")
+			return true
+		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			serverError(w, h.logger, lookupErrMsg, err)
+			return true
+		}
+		return false
+	}
+
 	existingPlayer, err := h.queries.GetPlayerRecordByUsername(ctx, username)
 	switch {
 	case err == nil:
-		owner, ownerErr := h.queries.GetUserByPlayerID(ctx, existingPlayer.PlayerID)
-		if ownerErr == nil && (!ignoreUserID.Valid || owner.UserID.Bytes != ignoreUserID.Bytes) {
-			respond.WithError(w, http.StatusConflict, "player_already_linked", "That Minecraft account is already linked to an existing member. Try logging in with Discord instead.")
-			return "", pgtype.UUID{}, false
-		}
-		if ownerErr != nil && !errors.Is(ownerErr, pgx.ErrNoRows) {
-			serverError(w, h.logger, "error checking player ownership during application", ownerErr)
+		if linkedElsewhere(existingPlayer.PlayerID, "error checking player ownership during application") {
 			return "", pgtype.UUID{}, false
 		}
 		return existingPlayer.Username, existingPlayer.MinecraftID, true
@@ -317,13 +272,7 @@ func (h *ApplicationsHandler) resolveApplicationMinecraftProfile(
 	// Also ensure the resolved Mojang UUID isn't already linked under a renamed player record.
 	byMC, mcErr := h.queries.GetPlayerByMinecraftID(ctx, profile.ID)
 	if mcErr == nil {
-		owner, ownerErr := h.queries.GetUserByPlayerID(ctx, byMC.PlayerID)
-		if ownerErr == nil && (!ignoreUserID.Valid || owner.UserID.Bytes != ignoreUserID.Bytes) {
-			respond.WithError(w, http.StatusConflict, "player_already_linked", "That Minecraft account is already linked to an existing member. Try logging in with Discord instead.")
-			return "", pgtype.UUID{}, false
-		}
-		if ownerErr != nil && !errors.Is(ownerErr, pgx.ErrNoRows) {
-			serverError(w, h.logger, "error checking player ownership by uuid during application", ownerErr)
+		if linkedElsewhere(byMC.PlayerID, "error checking player ownership by uuid during application") {
 			return "", pgtype.UUID{}, false
 		}
 	} else if !errors.Is(mcErr, pgx.ErrNoRows) {
@@ -343,11 +292,10 @@ func (h *ApplicationsHandler) StartApplicationHandler(w http.ResponseWriter, r *
 		return
 	}
 
-	if existingUser, signedIn := auth.UserFromContext(r.Context()); signedIn {
-		if existingUser.Role == auth.RoleMember || existingUser.Role == auth.RoleAdmin {
-			respond.WithError(w, http.StatusConflict, "already_member", "Your account already has server access.")
-			return
-		}
+	existingUser, signedIn := auth.UserFromContext(r.Context())
+	if signedIn && (existingUser.Role == auth.RoleMember || existingUser.Role == auth.RoleAdmin) {
+		respond.WithError(w, http.StatusConflict, "already_member", "Your account already has server access.")
+		return
 	}
 
 	var req submitApplicationRequest
@@ -362,7 +310,7 @@ func (h *ApplicationsHandler) StartApplicationHandler(w http.ResponseWriter, r *
 	}
 
 	var ignoreUserID pgtype.UUID
-	if existingUser, signedIn := auth.UserFromContext(r.Context()); signedIn {
+	if signedIn {
 		ignoreUserID = existingUser.UserID
 	}
 
@@ -521,18 +469,19 @@ func (h *ApplicationsHandler) SubmitApplicationHandler(w http.ResponseWriter, r 
 		return
 	}
 
-	resp := accountApplicationFromRow(
-		created.ApplicationID,
-		created.MinecraftUsername,
-		created.MinecraftUuid,
-		created.Introduction,
-		created.RulesAcceptedAt,
-		created.Status,
-		created.DecisionReason,
-		created.ReviewedAt,
-		created.CreatedAt,
-		created.UpdatedAt,
-	)
+	resp := accountApplicationFromRow(database.ListApplicationsByUserIDRow{
+		ApplicationID:     created.ApplicationID,
+		UserID:            created.UserID,
+		MinecraftUsername: created.MinecraftUsername,
+		MinecraftUuid:     created.MinecraftUuid,
+		Introduction:      created.Introduction,
+		RulesAcceptedAt:   created.RulesAcceptedAt,
+		Status:            created.Status,
+		DecisionReason:    created.DecisionReason,
+		ReviewedAt:        created.ReviewedAt,
+		CreatedAt:         created.CreatedAt,
+		UpdatedAt:         created.UpdatedAt,
+	})
 
 	respond.WithJSON(w, http.StatusCreated, struct {
 		Application AccountApplication `json:"application"`
@@ -554,18 +503,7 @@ func (h *ApplicationsHandler) ListMyApplicationsHandler(w http.ResponseWriter, r
 
 	items := make([]AccountApplication, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, accountApplicationFromRow(
-			row.ApplicationID,
-			row.MinecraftUsername,
-			row.MinecraftUuid,
-			row.Introduction,
-			row.RulesAcceptedAt,
-			row.Status,
-			row.DecisionReason,
-			row.ReviewedAt,
-			row.CreatedAt,
-			row.UpdatedAt,
-		))
+		items = append(items, accountApplicationFromRow(row))
 	}
 
 	var latest *AccountApplication
@@ -641,18 +579,7 @@ func (h *ApplicationsHandler) WithdrawApplicationHandler(w http.ResponseWriter, 
 		return
 	}
 
-	resp := accountApplicationFromRow(
-		withdrawn.ApplicationID,
-		withdrawn.MinecraftUsername,
-		withdrawn.MinecraftUuid,
-		withdrawn.Introduction,
-		withdrawn.RulesAcceptedAt,
-		withdrawn.Status,
-		withdrawn.DecisionReason,
-		withdrawn.ReviewedAt,
-		withdrawn.CreatedAt,
-		withdrawn.UpdatedAt,
-	)
+	resp := accountApplicationFromRow(database.ListApplicationsByUserIDRow(withdrawn))
 
 	respond.WithJSON(w, http.StatusOK, struct {
 		Application AccountApplication `json:"application"`
@@ -686,28 +613,7 @@ func (h *ApplicationsHandler) ListAdminApplicationsHandler(w http.ResponseWriter
 
 	items := make([]AdminApplication, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, adminApplicationFromRow(
-			row.ApplicationID,
-			row.UserID,
-			row.MinecraftUsername,
-			row.MinecraftUuid,
-			row.Introduction,
-			row.RulesAcceptedAt,
-			row.Status,
-			row.DecisionReason,
-			row.AdminNote,
-			row.ReviewedBy,
-			row.ReviewedAt,
-			row.CreatedAt,
-			row.UpdatedAt,
-			row.DiscordID,
-			row.DiscordUsername,
-			row.DiscordGlobalName,
-			row.DiscordAvatar,
-			row.UserRole,
-			row.ReviewerDiscordUsername,
-			row.ReviewerDiscordGlobalName,
-		))
+		items = append(items, adminApplicationFromRow(database.GetAdminApplicationByIDRow(row)))
 	}
 
 	respond.WithJSON(w, http.StatusOK, struct {
@@ -755,34 +661,8 @@ func (h *ApplicationsHandler) prepareApprovalPlayerSpec(
 		return spec, true
 	}
 
-	existingPlayer, err := h.queries.GetPlayerRecordByUsername(ctx, username)
-	if err == nil {
-		spec.mcUUID = existingPlayer.MinecraftID
-		spec.mcUsername = existingPlayer.Username
-		return spec, true
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		serverError(w, h.logger, "error looking up player by username for approval", err)
-		return preparedPlayerSpec{}, false
-	}
-
-	if h.mojang == nil {
-		respond.WithError(w, http.StatusBadRequest, "validation_error", "minecraftId is required when Mojang lookup is unavailable.")
-		return preparedPlayerSpec{}, false
-	}
-	profile, lookupErr := h.mojang.LookupProfile(ctx, username)
-	if errors.Is(lookupErr, mojang.ErrNotFound) {
-		respond.WithError(w, http.StatusNotFound, "minecraft_player_not_found", "No Minecraft Java account was found for that username. You can also provide a manual UUID.")
-		return preparedPlayerSpec{}, false
-	}
-	if lookupErr != nil {
-		h.logger.Warn("mojang lookup failed during application approval", "username", username, "error", lookupErr)
-		respond.WithError(w, http.StatusBadGateway, "mojang_unavailable", "Unable to reach Mojang right now. Try again or enter the Minecraft UUID manually.")
-		return preparedPlayerSpec{}, false
-	}
-	spec.mcUUID = profile.ID
-	spec.mcUsername = profile.Name
-	return spec, true
+	return lookupPlayerSpec(ctx, w, h.queries, h.mojang, h.logger, spec,
+		"error looking up player by username for approval", "mojang lookup failed during application approval")
 }
 
 func (h *ApplicationsHandler) ApproveApplicationHandler(w http.ResponseWriter, r *http.Request) {
@@ -941,34 +821,8 @@ func (h *ApplicationsHandler) ApproveApplicationHandler(w http.ResponseWriter, r
 		Application AdminApplication `json:"application"`
 		Member      AccountProfile   `json:"member"`
 	}{
-		Application: adminApplicationFromRow(
-			adminAppRow.ApplicationID,
-			adminAppRow.UserID,
-			adminAppRow.MinecraftUsername,
-			adminAppRow.MinecraftUuid,
-			adminAppRow.Introduction,
-			adminAppRow.RulesAcceptedAt,
-			adminAppRow.Status,
-			adminAppRow.DecisionReason,
-			adminAppRow.AdminNote,
-			adminAppRow.ReviewedBy,
-			adminAppRow.ReviewedAt,
-			adminAppRow.CreatedAt,
-			adminAppRow.UpdatedAt,
-			adminAppRow.DiscordID,
-			adminAppRow.DiscordUsername,
-			adminAppRow.DiscordGlobalName,
-			adminAppRow.DiscordAvatar,
-			adminAppRow.UserRole,
-			adminAppRow.ReviewerDiscordUsername,
-			adminAppRow.ReviewerDiscordGlobalName,
-		),
-		Member: profileFromUserRow(
-			fullUserRow.UserID, fullUserRow.DiscordID, fullUserRow.DiscordUsername,
-			fullUserRow.DiscordGlobalName, fullUserRow.DiscordAvatar,
-			fullUserRow.Role, fullUserRow.ThemePreference,
-			fullUserRow.PlayerID, fullUserRow.MinecraftID, fullUserRow.PlayerUsername,
-		),
+		Application: adminApplicationFromRow(adminAppRow),
+		Member:      profileFromUserRow(fullUserRow),
 	})
 }
 
@@ -1067,27 +921,6 @@ func (h *ApplicationsHandler) DenyApplicationHandler(w http.ResponseWriter, r *h
 	respond.WithJSON(w, http.StatusOK, struct {
 		Application AdminApplication `json:"application"`
 	}{
-		Application: adminApplicationFromRow(
-			adminAppRow.ApplicationID,
-			adminAppRow.UserID,
-			adminAppRow.MinecraftUsername,
-			adminAppRow.MinecraftUuid,
-			adminAppRow.Introduction,
-			adminAppRow.RulesAcceptedAt,
-			adminAppRow.Status,
-			adminAppRow.DecisionReason,
-			adminAppRow.AdminNote,
-			adminAppRow.ReviewedBy,
-			adminAppRow.ReviewedAt,
-			adminAppRow.CreatedAt,
-			adminAppRow.UpdatedAt,
-			adminAppRow.DiscordID,
-			adminAppRow.DiscordUsername,
-			adminAppRow.DiscordGlobalName,
-			adminAppRow.DiscordAvatar,
-			adminAppRow.UserRole,
-			adminAppRow.ReviewerDiscordUsername,
-			adminAppRow.ReviewerDiscordGlobalName,
-		),
+		Application: adminApplicationFromRow(adminAppRow),
 	})
 }

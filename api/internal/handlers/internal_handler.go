@@ -126,21 +126,9 @@ func (h *InternalHandler) MarkNotificationDeliveredHandler(w http.ResponseWriter
 	}{Status: "delivered"})
 }
 
-func isValidDiscordSnowflake(raw string) bool {
-	if len(raw) < 15 || len(raw) > 22 {
-		return false
-	}
-	for i := 0; i < len(raw); i++ {
-		if raw[i] < '0' || raw[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 func (h *InternalHandler) GetUserByDiscordIDHandler(w http.ResponseWriter, r *http.Request) {
 	discordID := strings.TrimSpace(r.PathValue("discordId"))
-	if !isValidDiscordSnowflake(discordID) {
+	if !isValidDiscordID(discordID) {
 		respond.WithError(w, http.StatusBadRequest, "validation_error", "Invalid Discord ID.")
 		return
 	}
@@ -155,18 +143,7 @@ func (h *InternalHandler) GetUserByDiscordIDHandler(w http.ResponseWriter, r *ht
 		return
 	}
 
-	profile := profileFromUserRow(
-		user.UserID,
-		user.DiscordID,
-		user.DiscordUsername,
-		user.DiscordGlobalName,
-		user.DiscordAvatar,
-		user.Role,
-		user.ThemePreference,
-		user.PlayerID,
-		user.MinecraftID,
-		user.PlayerUsername,
-	)
+	profile := profileFromUserRow(database.GetUserByIDRow(user))
 
 	var stats InternalUserStats
 	if user.PlayerID.Valid {

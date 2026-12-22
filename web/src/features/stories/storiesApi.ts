@@ -50,29 +50,23 @@ export type StoryWritePayload = {
 export function fetchStories(
   { page = 1, pageSize = 12 }: FetchStoriesParams = {},
   signal?: AbortSignal,
-): Promise<StoriesPage> {
+) {
   const params = new URLSearchParams({
     page: String(page),
     page_size: String(pageSize),
   })
-  return fetchApi<StoriesPage>(`/stories?${params.toString()}`, signal)
+  return fetchApi<StoriesPage>(`/stories?${params}`, signal)
 }
 
-export function fetchStoryBySlug(
-  slug: string,
-  signal?: AbortSignal,
-): Promise<StoryDetail> {
+export function fetchStoryBySlug(slug: string, signal?: AbortSignal) {
   return fetchApi<StoryDetail>(`/stories/${encodeURIComponent(slug)}`, signal)
 }
 
-export function createStory(payload: StoryWritePayload): Promise<StoryDetail> {
+export function createStory(payload: StoryWritePayload) {
   return mutateApi<StoryDetail>('/stories', 'POST', payload)
 }
 
-export function updateStory(
-  slug: string,
-  payload: StoryWritePayload,
-): Promise<StoryDetail> {
+export function updateStory(slug: string, payload: StoryWritePayload) {
   return mutateApi<StoryDetail>(
     `/stories/${encodeURIComponent(slug)}`,
     'PATCH',
@@ -80,6 +74,6 @@ export function updateStory(
   )
 }
 
-export function deleteStory(slug: string): Promise<void> {
-  return mutateApi<void>(`/stories/${encodeURIComponent(slug)}`, 'DELETE')
+export function deleteStory(slug: string) {
+  return mutateApi(`/stories/${encodeURIComponent(slug)}`, 'DELETE')
 }

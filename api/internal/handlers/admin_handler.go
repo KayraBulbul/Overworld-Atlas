@@ -61,31 +61,23 @@ func roleRank(role string) int {
 	}
 }
 
-func profileFromUserRow(
-	userID pgtype.UUID,
-	discordID, discordUsername string,
-	globalName, avatar pgtype.Text,
-	role string,
-	themePref pgtype.Text,
-	playerID, minecraftID pgtype.UUID,
-	playerUsername pgtype.Text,
-) AccountProfile {
+func profileFromUserRow(u database.GetUserByIDRow) AccountProfile {
 	p := AccountProfile{
-		UserID:            auth.FormatUUID(userID),
-		DiscordID:         discordID,
-		DiscordUsername:   discordUsername,
-		DiscordGlobalName: pgTextPtr(globalName),
-		DiscordAvatarURL:  buildDiscordAvatarURL(discordID, pgTextPtr(avatar)),
-		Role:              role,
-		ThemePreference:   pgTextPtr(themePref),
+		UserID:            auth.FormatUUID(u.UserID),
+		DiscordID:         u.DiscordID,
+		DiscordUsername:   u.DiscordUsername,
+		DiscordGlobalName: pgTextPtr(u.DiscordGlobalName),
+		DiscordAvatarURL:  buildDiscordAvatarURL(u.DiscordID, pgTextPtr(u.DiscordAvatar)),
+		Role:              u.Role,
+		ThemePreference:   pgTextPtr(u.ThemePreference),
 	}
-	if playerID.Valid && minecraftID.Valid && playerUsername.Valid {
+	if u.PlayerID.Valid && u.MinecraftID.Valid && u.PlayerUsername.Valid {
 		p.Player = &AccountPlayer{
-			PlayerID:    auth.FormatUUID(playerID),
-			MinecraftID: minecraftID,
-			Username:    playerUsername.String,
+			PlayerID:    auth.FormatUUID(u.PlayerID),
+			MinecraftID: u.MinecraftID,
+			Username:    u.PlayerUsername.String,
 		}
-		p.CanAuthor = role == auth.RoleMember || role == auth.RoleAdmin
+		p.CanAuthor = u.Role == auth.RoleMember || u.Role == auth.RoleAdmin
 	}
 	return p
 }
@@ -105,12 +97,7 @@ func (h *AdminHandler) ListMembersHandler(w http.ResponseWriter, r *http.Request
 
 	memberItems := make([]AccountProfile, 0, len(users))
 	for _, u := range users {
-		memberItems = append(memberItems, profileFromUserRow(
-			u.UserID, u.DiscordID, u.DiscordUsername,
-			u.DiscordGlobalName, u.DiscordAvatar,
-			u.Role, u.ThemePreference,
-			u.PlayerID, u.MinecraftID, u.PlayerUsername,
-		))
+		memberItems = append(memberItems, profileFromUserRow(database.GetUserByIDRow(u)))
 	}
 
 	playerItems := make([]AdminPlayerOption, 0, len(players))
@@ -210,29 +197,42 @@ func (h *AdminHandler) preparePlayerSpec(
 		return spec, true
 	}
 
-	// Check if username already exists locally before calling Mojang.
-	existingPlayer, err := h.queries.GetPlayerRecordByUsername(ctx, username)
+	return lookupPlayerSpec(ctx, w, h.queries, h.mojang, h.logger, spec, "error looking up player by username", "mojang lookup failed")
+}
+
+// lookupPlayerSpec fills in spec's Minecraft UUID and canonical username from the local
+// players table, falling back to Mojang when the username is not known locally.
+func lookupPlayerSpec(
+	ctx context.Context,
+	w http.ResponseWriter,
+	queries *database.Queries,
+	mojangClient MojangLookup,
+	logger *slog.Logger,
+	spec preparedPlayerSpec,
+	dbErrMsg, mojangLogMsg string,
+) (preparedPlayerSpec, bool) {
+	existingPlayer, err := queries.GetPlayerRecordByUsername(ctx, spec.mcUsername)
 	if err == nil {
 		spec.mcUUID = existingPlayer.MinecraftID
 		spec.mcUsername = existingPlayer.Username
 		return spec, true
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		serverError(w, h.logger, "error looking up player by username", err)
+		serverError(w, logger, dbErrMsg, err)
 		return preparedPlayerSpec{}, false
 	}
 
-	if h.mojang == nil {
+	if mojangClient == nil {
 		respond.WithError(w, http.StatusBadRequest, "validation_error", "minecraftId is required when Mojang lookup is unavailable.")
 		return preparedPlayerSpec{}, false
 	}
-	profile, lookupErr := h.mojang.LookupProfile(ctx, username)
+	profile, lookupErr := mojangClient.LookupProfile(ctx, spec.mcUsername)
 	if errors.Is(lookupErr, mojang.ErrNotFound) {
 		respond.WithError(w, http.StatusNotFound, "minecraft_player_not_found", "No Minecraft Java account was found for that username. You can also provide a manual UUID.")
 		return preparedPlayerSpec{}, false
 	}
 	if lookupErr != nil {
-		h.logger.Warn("mojang lookup failed", "username", username, "error", lookupErr)
+		logger.Warn(mojangLogMsg, "username", spec.mcUsername, "error", lookupErr)
 		respond.WithError(w, http.StatusBadGateway, "mojang_unavailable", "Unable to reach Mojang right now. Try again or enter the Minecraft UUID manually.")
 		return preparedPlayerSpec{}, false
 	}
@@ -475,12 +475,7 @@ func (h *AdminHandler) CreateMemberHandler(w http.ResponseWriter, r *http.Reques
 	respond.WithJSON(w, http.StatusCreated, struct {
 		Member AccountProfile `json:"member"`
 	}{
-		Member: profileFromUserRow(
-			fullRow.UserID, fullRow.DiscordID, fullRow.DiscordUsername,
-			fullRow.DiscordGlobalName, fullRow.DiscordAvatar,
-			fullRow.Role, fullRow.ThemePreference,
-			fullRow.PlayerID, fullRow.MinecraftID, fullRow.PlayerUsername,
-		),
+		Member: profileFromUserRow(fullRow),
 	})
 }
 
@@ -607,11 +602,6 @@ func (h *AdminHandler) UpdateMemberHandler(w http.ResponseWriter, r *http.Reques
 	respond.WithJSON(w, http.StatusOK, struct {
 		Member AccountProfile `json:"member"`
 	}{
-		Member: profileFromUserRow(
-			fullRow.UserID, fullRow.DiscordID, fullRow.DiscordUsername,
-			fullRow.DiscordGlobalName, fullRow.DiscordAvatar,
-			fullRow.Role, fullRow.ThemePreference,
-			fullRow.PlayerID, fullRow.MinecraftID, fullRow.PlayerUsername,
-		),
+		Member: profileFromUserRow(fullRow),
 	})
 }

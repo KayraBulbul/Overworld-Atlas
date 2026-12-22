@@ -26,11 +26,7 @@ export function PlayerHead({
         width={size === 'large' ? 72 : 40}
         height={size === 'large' ? 72 : 40}
         loading="lazy"
-        onError={() => {
-          if (!usingFallback) {
-            setFailedUuid(uuid)
-          }
-        }}
+        onError={() => setFailedUuid(uuid)}
       />
     </span>
   )

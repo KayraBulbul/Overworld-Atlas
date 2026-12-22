@@ -1,17 +1,13 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { formatEventShortDate, formatEventTimeRange } from '../api/dateTime'
+import { ArchiveEmpty } from '../components/content/ArchiveEmpty'
 import { ContentState } from '../components/content/ContentState'
 import { PageMasthead } from '../components/content/PageMasthead'
 import { PaginationNav } from '../components/content/PaginationNav'
 import { useAuth } from '../features/auth/authContext'
-import type {
-  EventStatus,
-  EventsPage as EventsPageData,
-} from '../features/events/eventsApi'
+import type { EventStatus } from '../features/events/eventsApi'
 import { useEvents } from '../features/events/useEvents'
 import { parsePageParam } from '../api/pageParam'
-
-const eventsPageSize = 12
 
 export function EventsPage() {
   const { user } = useAuth()
@@ -19,21 +15,9 @@ export function EventsPage() {
   const upcomingPage = parsePageParam(searchParams.get('upcoming_page'))
   const pastPage = parsePageParam(searchParams.get('past_page'))
 
-  const ongoingQuery = useEvents({
-    status: 'ongoing',
-    page: 1,
-    pageSize: eventsPageSize,
-  })
-  const upcomingQuery = useEvents({
-    status: 'upcoming',
-    page: upcomingPage,
-    pageSize: eventsPageSize,
-  })
-  const pastQuery = useEvents({
-    status: 'past',
-    page: pastPage,
-    pageSize: eventsPageSize,
-  })
+  const ongoingQuery = useEvents({ status: 'ongoing' })
+  const upcomingQuery = useEvents({ page: upcomingPage })
+  const pastQuery = useEvents({ status: 'past', page: pastPage })
 
   function updateSectionPage(paramName: string, nextPage: number) {
     const next = new URLSearchParams(searchParams)
@@ -44,8 +28,6 @@ export function EventsPage() {
     }
     setSearchParams(next, { preventScrollReset: true })
   }
-
-  const hasOngoing = (ongoingQuery.data?.events.length ?? 0) > 0
 
   return (
     <>
@@ -61,16 +43,12 @@ export function EventsPage() {
             </Link>
           </div>
         ) : null}
-        {hasOngoing && ongoingQuery.data ? (
+        {ongoingQuery.data?.events.length ? (
           <EventSection
             id="ongoing-events"
             title="Happening now"
             status="ongoing"
-            isPending={false}
-            isError={false}
-            data={ongoingQuery.data}
-            emptyMessage="No events are currently in progress."
-            onRetry={() => void ongoingQuery.refetch()}
+            query={ongoingQuery}
           />
         ) : null}
 
@@ -78,11 +56,8 @@ export function EventsPage() {
           id="upcoming-events"
           title="Upcoming events"
           status="upcoming"
-          isPending={upcomingQuery.isPending}
-          isError={upcomingQuery.isError}
-          data={upcomingQuery.data}
+          query={upcomingQuery}
           emptyMessage="No upcoming events are currently scheduled."
-          onRetry={() => void upcomingQuery.refetch()}
           onPageChange={(nextPage) =>
             updateSectionPage('upcoming_page', nextPage)
           }
@@ -92,11 +67,8 @@ export function EventsPage() {
           id="past-events"
           title="Past events"
           status="past"
-          isPending={pastQuery.isPending}
-          isError={pastQuery.isError}
-          data={pastQuery.data}
+          query={pastQuery}
           emptyMessage="No past events have been recorded in the archive yet."
-          onRetry={() => void pastQuery.refetch()}
           onPageChange={(nextPage) => updateSectionPage('past_page', nextPage)}
         />
       </div>
@@ -108,11 +80,8 @@ type EventSectionProps = {
   id: string
   title: string
   status: EventStatus
-  isPending: boolean
-  isError: boolean
-  data: EventsPageData | undefined
-  emptyMessage: string
-  onRetry: () => void
+  query: ReturnType<typeof useEvents>
+  emptyMessage?: string
   onPageChange?: (nextPage: number) => void
 }
 
@@ -120,13 +89,11 @@ function EventSection({
   id,
   title,
   status,
-  isPending,
-  isError,
-  data,
-  emptyMessage,
-  onRetry,
+  query,
+  emptyMessage = '',
   onPageChange,
 }: EventSectionProps) {
+  const { data } = query
   const totalCount = data?.totalItems ?? 0
   const events = data?.events ?? []
 
@@ -137,41 +104,34 @@ function EventSection({
         <span>{String(totalCount).padStart(2, '0')}</span>
       </div>
 
-      {isPending ? (
+      {query.isPending ? (
         <ContentState
           kind="loading"
           title={`Loading ${title.toLowerCase()}`}
           message="Checking the Overworld Atlas calendar."
         />
-      ) : isError && !data ? (
+      ) : query.isError && !data ? (
         <ContentState
           kind="error"
           title={`Unable to load ${title.toLowerCase()}`}
           message="We could not retrieve these events right now. Please try again."
           actionLabel="Try again"
-          onAction={onRetry}
+          onAction={() => void query.refetch()}
         />
       ) : events.length === 0 && data && data.page > 1 && onPageChange ? (
-        <div className="archive-empty" role="status">
-          <p className="eyebrow">Calendar status</p>
-          <strong>Page {data.page} is out of range</strong>
-          <p>
-            There are no events listed on this page. Return to the first page.
-          </p>
-          <button
-            className="content-state-action"
-            type="button"
-            onClick={() => onPageChange(1)}
-          >
-            Return to page 1
-          </button>
-        </div>
+        <ArchiveEmpty
+          eyebrow="Calendar status"
+          title={`Page ${data.page} is out of range`}
+          message="There are no events listed on this page. Return to the first page."
+          actionLabel="Return to page 1"
+          onAction={() => onPageChange(1)}
+        />
       ) : events.length === 0 ? (
-        <div className="archive-empty" role="status">
-          <p className="eyebrow">Calendar status</p>
-          <strong>Nothing listed</strong>
-          <p>{emptyMessage}</p>
-        </div>
+        <ArchiveEmpty
+          eyebrow="Calendar status"
+          title="Nothing listed"
+          message={emptyMessage}
+        />
       ) : (
         <>
           <div className="event-archive-list">

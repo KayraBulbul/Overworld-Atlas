@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ApiError } from '../api/client'
+import { describeError } from '../api/client'
 import { formatStoryDate } from '../api/dateTime'
-import { DetailShell, splitParagraphs } from '../components/content/DetailShell'
+import { DetailBody, DetailShell } from '../components/content/DetailShell'
+import { FormError } from '../components/forms/FormFeedback'
 import { PlayerHead } from '../features/server-status/PlayerHead'
 import { useStory, useUpdateStory } from '../features/stories/useStories'
 
@@ -46,10 +47,10 @@ export function StoryDetailPage() {
     } catch (error) {
       setPublishError({
         slug,
-        message:
-          error instanceof ApiError
-            ? error.message
-            : 'Unable to publish this story right now.',
+        message: describeError(
+          error,
+          'Unable to publish this story right now.',
+        ),
       })
     } finally {
       setPublishingSlug((current) => (current === slug ? null : current))
@@ -119,11 +120,7 @@ export function StoryDetailPage() {
             </div>
           </header>
 
-          {activePublishError ? (
-            <p className="form-error" role="alert">
-              {activePublishError}
-            </p>
-          ) : null}
+          <FormError message={activePublishError} />
 
           {story.coverImage ? (
             <figure className="story-detail-cover">
@@ -142,11 +139,7 @@ export function StoryDetailPage() {
             <p className="detail-excerpt">{story.excerpt}</p>
           ) : null}
 
-          <div className="detail-body">
-            {splitParagraphs(story.body).map((paragraph, index) => (
-              <p key={index}>{paragraph}</p>
-            ))}
-          </div>
+          <DetailBody text={story.body} />
         </article>
       )}
     </DetailShell>

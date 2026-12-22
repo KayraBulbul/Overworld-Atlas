@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/KayraBulbul/Overworld-Atlas/api/internal/auth"
@@ -272,20 +273,12 @@ func prepareAndPromotePendingUpload(
 	now time.Time,
 ) (promotedUpload, error) {
 	if store == nil || !store.Enabled() {
-		return promotedUpload{}, &uploadVerifyError{
-			status:  http.StatusServiceUnavailable,
-			code:    "storage_unavailable",
-			message: "Image uploads are not configured on this server.",
-		}
+		return promotedUpload{}, &uploadVerifyError{http.StatusServiceUnavailable, "storage_unavailable", "Image uploads are not configured on this server."}
 	}
 
 	uploadID, err := auth.ParseUUID(strings.TrimSpace(rawUploadID))
 	if err != nil {
-		return promotedUpload{}, &uploadVerifyError{
-			status:  http.StatusBadRequest,
-			code:    "validation_error",
-			message: "uploadId must be a valid UUID.",
-		}
+		return promotedUpload{}, &uploadVerifyError{http.StatusBadRequest, "validation_error", "uploadId must be a valid UUID."}
 	}
 
 	pending, err := queries.GetPendingUploadForUser(ctx, database.GetPendingUploadForUserParams{
@@ -294,32 +287,29 @@ func prepareAndPromotePendingUpload(
 		Purpose:  purpose,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return promotedUpload{}, &uploadVerifyError{
-			status:  http.StatusBadRequest,
-			code:    "invalid_upload",
-			message: "Upload session was not found or has already been used. Please upload the image again.",
-		}
+		return promotedUpload{}, &uploadVerifyError{http.StatusBadRequest, "invalid_upload", "Upload session was not found or has already been used. Please upload the image again."}
 	}
 	if err != nil {
 		return promotedUpload{}, err
 	}
 
 	if !pending.ExpiresAt.Valid || !pending.ExpiresAt.Time.After(now) {
-		return promotedUpload{}, &uploadVerifyError{
-			status:  http.StatusBadRequest,
-			code:    "upload_expired",
-			message: "Upload session expired before it was finalized. Please upload the image again.",
-		}
+		return promotedUpload{}, &uploadVerifyError{http.StatusBadRequest, "upload_expired", "Upload session expired before it was finalized. Please upload the image again."}
 	}
 
-	if err := verifyStoredImage(ctx, store, pending.ObjectKey, pending.ContentType, pending.SizeBytes, maxOriginalUploadBytes); err != nil {
-		var verifyErr *uploadVerifyError
-		if errors.As(err, &verifyErr) && verifyErr.code == "invalid_image_content" {
-			deleteStoredKeys(ctx, store, logger, pending.ObjectKey, pending.ThumbKey)
-		}
-		return promotedUpload{}, err
+	// The original and its thumbnail are checked against R2 at the same time; when both are
+	// bad the original's verdict is the one reported.
+	var thumbErr error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		thumbErr = verifyStoredImage(ctx, store, pending.ThumbKey, pending.ThumbContentType, pending.ThumbSizeBytes, maxThumbUploadBytes)
+	})
+	err = verifyStoredImage(ctx, store, pending.ObjectKey, pending.ContentType, pending.SizeBytes, maxOriginalUploadBytes)
+	wg.Wait()
+	if err == nil {
+		err = thumbErr
 	}
-	if err := verifyStoredImage(ctx, store, pending.ThumbKey, pending.ThumbContentType, pending.ThumbSizeBytes, maxThumbUploadBytes); err != nil {
+	if err != nil {
 		var verifyErr *uploadVerifyError
 		if errors.As(err, &verifyErr) && verifyErr.code == "invalid_image_content" {
 			deleteStoredKeys(ctx, store, logger, pending.ObjectKey, pending.ThumbKey)
@@ -347,11 +337,16 @@ func prepareAndPromotePendingUpload(
 	finalOrigKey := prefix + "/orig/" + finalID + "." + origExt
 	finalThumbKey := prefix + "/thumb/" + finalID + "." + thumbExt
 
-	if err := store.CopyObject(ctx, pending.ObjectKey, finalOrigKey, pending.ContentType, mediaCacheControl); err != nil {
-		return promotedUpload{}, err
+	wg.Go(func() {
+		thumbErr = store.CopyObject(ctx, pending.ThumbKey, finalThumbKey, pending.ThumbContentType, mediaCacheControl)
+	})
+	err = store.CopyObject(ctx, pending.ObjectKey, finalOrigKey, pending.ContentType, mediaCacheControl)
+	wg.Wait()
+	if err == nil {
+		err = thumbErr
 	}
-	if err := store.CopyObject(ctx, pending.ThumbKey, finalThumbKey, pending.ThumbContentType, mediaCacheControl); err != nil {
-		deleteStoredKeys(ctx, store, logger, finalOrigKey)
+	if err != nil {
+		deleteStoredKeys(ctx, store, logger, finalOrigKey, finalThumbKey)
 		return promotedUpload{}, err
 	}
 
@@ -372,41 +367,25 @@ func verifyStoredImage(
 ) error {
 	meta, err := store.HeadObject(ctx, objectKey)
 	if errors.Is(err, storage.ErrNotFound) {
-		return &uploadVerifyError{
-			status:  http.StatusBadRequest,
-			code:    "upload_not_found",
-			message: "Uploaded image was not found in storage. Please wait for the upload to finish and try again.",
-		}
+		return &uploadVerifyError{http.StatusBadRequest, "upload_not_found", "Uploaded image was not found in storage. Please wait for the upload to finish and try again."}
 	}
 	if err != nil {
 		return err
 	}
 	if meta.SizeBytes <= 0 || meta.SizeBytes > maxBytes || meta.SizeBytes != expectedSize {
-		return &uploadVerifyError{
-			status:  http.StatusBadRequest,
-			code:    "invalid_image_content",
-			message: "Uploaded image size did not match the authorized upload.",
-		}
+		return &uploadVerifyError{http.StatusBadRequest, "invalid_image_content", "Uploaded image size did not match the authorized upload."}
 	}
 
 	prefix, err := store.ReadPrefix(ctx, objectKey, magicBytePrefixLength)
 	if errors.Is(err, storage.ErrNotFound) {
-		return &uploadVerifyError{
-			status:  http.StatusBadRequest,
-			code:    "upload_not_found",
-			message: "Uploaded image was not found in storage. Please retry the upload.",
-		}
+		return &uploadVerifyError{http.StatusBadRequest, "upload_not_found", "Uploaded image was not found in storage. Please retry the upload."}
 	}
 	if err != nil {
 		return err
 	}
 	detected := storage.DetectImageMIME(prefix)
 	if detected == "" || detected != expectedMIME {
-		return &uploadVerifyError{
-			status:  http.StatusBadRequest,
-			code:    "invalid_image_content",
-			message: "Uploaded file content does not match the declared PNG, JPEG, or WebP format.",
-		}
+		return &uploadVerifyError{http.StatusBadRequest, "invalid_image_content", "Uploaded file content does not match the declared PNG, JPEG, or WebP format."}
 	}
 	return nil
 }
@@ -417,14 +396,18 @@ func deleteStoredKeys(ctx context.Context, store storage.Store, logger *slog.Log
 	}
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
+	var wg sync.WaitGroup
 	for _, key := range keys {
 		if strings.TrimSpace(key) == "" {
 			continue
 		}
-		if err := store.DeleteObject(cleanupCtx, key); err != nil && logger != nil {
-			logger.Warn("failed to delete R2 object", "key", key, "error", err)
-		}
+		wg.Go(func() {
+			if err := store.DeleteObject(cleanupCtx, key); err != nil && logger != nil {
+				logger.Warn("failed to delete R2 object", "key", key, "error", err)
+			}
+		})
 	}
+	wg.Wait()
 }
 
 func writeUploadVerifyError(w http.ResponseWriter, logger *slog.Logger, fallbackMsg string, err error) {

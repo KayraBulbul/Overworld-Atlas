@@ -1,11 +1,7 @@
 import { createContext, use } from 'react'
 
-export type JoinDialogOptions = {
-  notice?: string
-}
-
 export type AccessPreviewContextValue = {
-  openJoinPreview: (options?: JoinDialogOptions) => void
+  openJoinPreview: (options?: { notice?: string }) => void
   openLoginPreview: (options?: {
     authError?: string
     nextPath?: string

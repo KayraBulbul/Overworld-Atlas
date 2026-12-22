@@ -1,22 +1,3 @@
--- name: GetStoryBySlug :one
-SELECT
-  s.slug,
-  s.title,
-  s.excerpt,
-  s.body,
-  s.published_at,
-  s.updated_at,
-  s.cover_object_key,
-  s.cover_thumb_key,
-  s.cover_width,
-  s.cover_height,
-  p.minecraft_id,
-  p.username
-FROM stories AS s
-JOIN players AS p
-  ON s.author_id = p.player_id
-WHERE s.slug = $1 AND s.is_published = TRUE;
-
 -- name: GetStoryBySlugAnyStatus :one
 SELECT
   s.story_id,

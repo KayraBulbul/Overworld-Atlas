@@ -1,6 +1,9 @@
-import { useCallback, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { AccessPreviewContext, type JoinDialogOptions } from './accessContext'
+import {
+  AccessPreviewContext,
+  type AccessPreviewContextValue,
+} from './accessContext'
 import { JoinApplicationDialog } from './JoinApplicationDialog'
 import { LoginPreviewDialog } from './LoginPreviewDialog'
 
@@ -12,34 +15,30 @@ export function AccessPreviewProvider({ children }: { children: ReactNode }) {
   const [loginError, setLoginError] = useState<string | null>(null)
   const [loginNextPath, setLoginNextPath] = useState<string>('/account')
 
-  const openJoinPreview = useCallback((options?: JoinDialogOptions) => {
-    setLoginError(null)
-    setJoinNotice(options?.notice ?? null)
-    setOpenDialog('join')
-  }, [])
-
-  const openLoginPreview = useCallback(
-    (options?: { authError?: string; nextPath?: string }) => {
-      setJoinNotice(null)
-      setLoginError(options?.authError ?? null)
-      setLoginNextPath(options?.nextPath ?? '/account')
-      setOpenDialog('login')
-    },
+  const actions = useMemo<AccessPreviewContextValue>(
+    () => ({
+      openJoinPreview(options) {
+        setLoginError(null)
+        setJoinNotice(options?.notice ?? null)
+        setOpenDialog('join')
+      },
+      openLoginPreview(options) {
+        setJoinNotice(null)
+        setLoginError(options?.authError ?? null)
+        setLoginNextPath(options?.nextPath ?? '/account')
+        setOpenDialog('login')
+      },
+    }),
     [],
   )
 
   return (
-    <AccessPreviewContext
-      value={{
-        openJoinPreview,
-        openLoginPreview,
-      }}
-    >
+    <AccessPreviewContext value={actions}>
       {children}
       <JoinApplicationDialog
         open={openDialog === 'join'}
         notice={joinNotice}
-        onSwitchToLogin={() => openLoginPreview()}
+        onSwitchToLogin={() => actions.openLoginPreview()}
         onOpenChange={(isOpen) => {
           if (!isOpen) {
             setJoinNotice(null)
@@ -51,7 +50,7 @@ export function AccessPreviewProvider({ children }: { children: ReactNode }) {
         open={openDialog === 'login'}
         authError={loginError}
         nextPath={loginNextPath}
-        onSwitchToJoin={() => openJoinPreview()}
+        onSwitchToJoin={() => actions.openJoinPreview()}
         onOpenChange={(isOpen) => {
           if (!isOpen) {
             setLoginError(null)

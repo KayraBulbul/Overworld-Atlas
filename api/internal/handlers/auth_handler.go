@@ -186,62 +186,38 @@ func (h *AuthHandler) DiscordCallbackHandler(w http.ResponseWriter, r *http.Requ
 	isApplyIntent := (hasValidCookiePayload && statePayload.Intent == oauthIntentApply) ||
 		strings.HasPrefix(queryState, oauthApplyStatePrefix)
 
+	// fail returns the browser to the site with a notice for whichever flow began this round trip.
+	fail := func(code string) {
+		if isApplyIntent {
+			h.redirectJoinNotice(w, r, code)
+		} else {
+			h.redirectAuthError(w, r, code)
+		}
+	}
+
 	if errParam := strings.TrimSpace(r.URL.Query().Get("error")); errParam != "" {
-		if isApplyIntent {
-			h.redirectJoinNotice(w, r, "cancelled")
-			return
-		}
-		h.redirectAuthError(w, r, "cancelled")
-		return
-	}
-
-	if !hasValidCookiePayload {
-		if isApplyIntent {
-			h.redirectJoinNotice(w, r, "invalid_state")
-			return
-		}
-		h.redirectAuthError(w, r, "invalid_state")
-		return
-	}
-
-	if statePayload.State == "" || subtle.ConstantTimeCompare([]byte(queryState), []byte(statePayload.State)) != 1 {
-		if isApplyIntent {
-			h.redirectJoinNotice(w, r, "invalid_state")
-			return
-		}
-		h.redirectAuthError(w, r, "invalid_state")
+		fail("cancelled")
 		return
 	}
 
 	code := strings.TrimSpace(r.URL.Query().Get("code"))
-	if code == "" {
-		if isApplyIntent {
-			h.redirectJoinNotice(w, r, "invalid_state")
-			return
-		}
-		h.redirectAuthError(w, r, "invalid_state")
+	if !hasValidCookiePayload || statePayload.State == "" ||
+		subtle.ConstantTimeCompare([]byte(queryState), []byte(statePayload.State)) != 1 || code == "" {
+		fail("invalid_state")
 		return
 	}
 
 	accessToken, err := h.discord.ExchangeCode(r.Context(), code, statePayload.Verifier)
 	if err != nil {
 		h.logger.Warn("discord token exchange failed", "error", err)
-		if isApplyIntent {
-			h.redirectJoinNotice(w, r, "discord_failed")
-			return
-		}
-		h.redirectAuthError(w, r, "discord_failed")
+		fail("discord_failed")
 		return
 	}
 
 	discordUser, err := h.discord.FetchCurrentUser(r.Context(), accessToken)
 	if err != nil {
 		h.logger.Warn("discord user lookup failed", "error", err)
-		if isApplyIntent {
-			h.redirectJoinNotice(w, r, "discord_failed")
-			return
-		}
-		h.redirectAuthError(w, r, "discord_failed")
+		fail("discord_failed")
 		return
 	}
 

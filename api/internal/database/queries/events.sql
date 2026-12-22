@@ -1,19 +1,3 @@
--- name: GetEventBySlug :one
-SELECT
-  e.slug,
-  e.title,
-  e.description,
-  e.start_date,
-  e.end_date,
-  e.published_at,
-  e.updated_at,
-  p.minecraft_id,
-  p.username
-FROM events AS e
-JOIN players AS p
-  ON e.organiser_id = p.player_id
-WHERE e.slug = $1 AND e.is_published = TRUE;
-
 -- name: GetEventBySlugAnyStatus :one
 SELECT
   e.event_id,
@@ -125,18 +109,7 @@ INSERT INTO events (
   published_at
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING
-  event_id,
-  organiser_id,
-  title,
-  description,
-  slug,
-  start_date,
-  end_date,
-  created_at,
-  updated_at,
-  is_published,
-  published_at;
+RETURNING *;
 
 -- name: UpdateEvent :one
 UPDATE events
@@ -149,18 +122,7 @@ SET
   published_at = $7,
   updated_at = $8
 WHERE event_id = $1
-RETURNING
-  event_id,
-  organiser_id,
-  title,
-  description,
-  slug,
-  start_date,
-  end_date,
-  created_at,
-  updated_at,
-  is_published,
-  published_at;
+RETURNING *;
 
 -- name: DeleteEvent :exec
 DELETE FROM events

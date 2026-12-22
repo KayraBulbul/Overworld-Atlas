@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { ApiError } from '../../api/client'
+import { describeError } from '../../api/client'
 import { formatStoryDate } from '../../api/dateTime'
+import { FormError } from '../../components/forms/FormFeedback'
 import { applicationNavigation } from '../applications/applicationsApi'
 import {
   useAccountApplications,
@@ -18,8 +19,8 @@ const MINECRAFT_USERNAME_RE = /^[A-Za-z0-9_]{3,16}$/
 
 type JoinApplicationDialogProps = {
   open: boolean
-  notice?: string | null
-  onSwitchToLogin?: () => void
+  notice: string | null
+  onSwitchToLogin: () => void
   onOpenChange: (open: boolean) => void
 }
 
@@ -76,13 +77,11 @@ export function JoinApplicationDialog({
       closeLabel="Close application"
       titleId="join-dialog-title"
     >
-      {open ? (
-        <JoinApplicationDialogBody
-          notice={notice}
-          onSwitchToLogin={onSwitchToLogin}
-          onClose={() => onOpenChange(false)}
-        />
-      ) : null}
+      <JoinApplicationDialogBody
+        notice={notice}
+        onSwitchToLogin={onSwitchToLogin}
+        onClose={() => onOpenChange(false)}
+      />
     </AccessDialog>
   )
 }
@@ -92,15 +91,15 @@ function JoinApplicationDialogBody({
   onSwitchToLogin,
   onClose,
 }: {
-  notice?: string | null
-  onSwitchToLogin?: () => void
+  notice: string | null
+  onSwitchToLogin: () => void
   onClose: () => void
 }) {
   const { user } = useAuth()
   const isMemberOrAdmin = user?.role === 'member' || user?.role === 'admin'
   const isApplicant = user?.role === 'applicant'
 
-  const myApplicationsQuery = useAccountApplications(Boolean(isApplicant))
+  const myApplicationsQuery = useAccountApplications(isApplicant)
   const startMutation = useStartApplication()
   const submitMutation = useSubmitApplication()
   const withdrawMutation = useWithdrawApplication()
@@ -112,7 +111,6 @@ function JoinApplicationDialogBody({
   const [submittedSuccess, setSubmittedSuccess] = useState(false)
 
   const latestApplication = myApplicationsQuery.data?.latest ?? null
-  const hasPendingApplication = latestApplication?.status === 'pending'
   const noticeBanner = notice ? describeJoinNotice(notice) : null
   const isSubmitting = startMutation.isPending || submitMutation.isPending
   const introLength = introduction.trim().length
@@ -173,9 +171,10 @@ function JoinApplicationDialogBody({
       applicationNavigation.redirectTo(authorizeUrl)
     } catch (error) {
       setFormError(
-        error instanceof ApiError
-          ? error.message
-          : 'Unable to submit your application right now. Please try again.',
+        describeError(
+          error,
+          'Unable to submit your application right now. Please try again.',
+        ),
       )
     }
   }
@@ -189,9 +188,7 @@ function JoinApplicationDialogBody({
       await withdrawMutation.mutateAsync(latestApplication.applicationId)
     } catch (error) {
       setFormError(
-        error instanceof ApiError
-          ? error.message
-          : 'Unable to withdraw your application right now.',
+        describeError(error, 'Unable to withdraw your application right now.'),
       )
     }
   }
@@ -253,7 +250,7 @@ function JoinApplicationDialogBody({
         </div>
       ) : isApplicant && myApplicationsQuery.isPending ? (
         <p className="account-subtext">Checking your application status...</p>
-      ) : isApplicant && hasPendingApplication && latestApplication ? (
+      ) : isApplicant && latestApplication?.status === 'pending' ? (
         <div className="application-status-box">
           <p className="eyebrow">Pending review</p>
           <p>
@@ -262,11 +259,7 @@ function JoinApplicationDialogBody({
             {formatStoryDate(latestApplication.createdAt)}) is waiting for an
             admin to review it.
           </p>
-          {formError ? (
-            <p className="form-error" role="alert">
-              {formError}
-            </p>
-          ) : null}
+          <FormError message={formError} />
           <div className="application-actions">
             <a className="primary-button" href="/account" onClick={onClose}>
               View on Account
@@ -355,11 +348,7 @@ function JoinApplicationDialogBody({
               </span>
             </label>
 
-            {formError ? (
-              <p className="form-error" role="alert">
-                {formError}
-              </p>
-            ) : null}
+            <FormError message={formError} />
 
             <div className="application-actions">
               <button
@@ -379,7 +368,7 @@ function JoinApplicationDialogBody({
               </button>
             </div>
 
-            {!isApplicant && onSwitchToLogin ? (
+            {!isApplicant ? (
               <p className="application-disabled-note" role="note">
                 Already a whitelisted member?{' '}
                 <button

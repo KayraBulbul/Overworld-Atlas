@@ -20,15 +20,17 @@ function resolveInitialTheme(): Theme {
     // Ignore unavailable storage (private browsing / restricted iframes).
   }
 
-  if (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-color-scheme: dark)').matches
-  ) {
-    return 'dark'
-  }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light'
+}
 
-  return 'light'
+function storeTheme(theme: Theme) {
+  try {
+    window.localStorage.setItem(storageKey, theme)
+  } catch {
+    // Ignore storage write errors.
+  }
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
@@ -42,18 +44,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       : null
 
   useEffect(() => {
-    if (!syncedKey || !user?.themePreference) {
-      return
-    }
-    if (lastSyncedPref.current === syncedKey) {
+    if (!user?.themePreference || lastSyncedPref.current === syncedKey) {
       return
     }
     lastSyncedPref.current = syncedKey
-    try {
-      window.localStorage.setItem(storageKey, user.themePreference)
-    } catch {
-      // Ignore storage write errors.
-    }
+    storeTheme(user.themePreference)
     setThemeState(user.themePreference)
   }, [syncedKey, user])
 
@@ -68,11 +63,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (user) {
       lastSyncedPref.current = `${user.userId}:${nextTheme}`
     }
-    try {
-      window.localStorage.setItem(storageKey, nextTheme)
-    } catch {
-      // Ignore storage write errors.
-    }
+    storeTheme(nextTheme)
     setThemeState(nextTheme)
     persistThemePreference(nextTheme)
   }

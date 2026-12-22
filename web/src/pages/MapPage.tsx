@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { resolveSecureBlueMapUrl } from '../api/blueMap'
+import { parseInteger } from '../api/pageParam'
 import { BlueMapFrame } from '../components/content/BlueMapFrame'
 import { MapPreview } from '../components/content/MapPreview'
 import { PageMasthead } from '../components/content/PageMasthead'
@@ -9,28 +10,18 @@ type MapPageProps = {
   blueMapUrl?: string
 }
 
-function parseIntParam(
-  raw: string | null,
-  min: number,
-  max: number,
-): number | null {
-  if (!raw || !/^-?\d+$/.test(raw.trim())) {
-    return null
-  }
-  const value = Number(raw.trim())
-  if (!Number.isSafeInteger(value) || value < min || value > max) {
-    return null
-  }
-  return value
+function parseCoordinate(raw: string | null, limit: number): number | null {
+  const value = parseInteger(raw ?? '')
+  return value !== null && Math.abs(value) <= limit ? value : null
 }
 
 export function MapPage({
   blueMapUrl = import.meta.env.VITE_BLUEMAP_URL,
 }: MapPageProps) {
   const [searchParams] = useSearchParams()
-  const coordX = parseIntParam(searchParams.get('x'), -30_000_000, 30_000_000)
-  const coordZ = parseIntParam(searchParams.get('z'), -30_000_000, 30_000_000)
-  const coordY = parseIntParam(searchParams.get('y'), -2048, 2048)
+  const coordX = parseCoordinate(searchParams.get('x'), 30_000_000)
+  const coordZ = parseCoordinate(searchParams.get('z'), 30_000_000)
+  const coordY = parseCoordinate(searchParams.get('y'), 2048)
 
   const hasTargetCoords = coordX !== null && coordZ !== null
   const targetHash = hasTargetCoords

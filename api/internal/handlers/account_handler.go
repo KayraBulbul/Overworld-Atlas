@@ -159,12 +159,7 @@ func (h *AccountHandler) LinkMinecraftHandler(w http.ResponseWriter, r *http.Req
 	respond.WithJSON(w, http.StatusOK, struct {
 		User AccountProfile `json:"user"`
 	}{
-		User: profileFromUserRow(
-			fullRow.UserID, fullRow.DiscordID, fullRow.DiscordUsername,
-			fullRow.DiscordGlobalName, fullRow.DiscordAvatar,
-			fullRow.Role, fullRow.ThemePreference,
-			fullRow.PlayerID, fullRow.MinecraftID, fullRow.PlayerUsername,
-		),
+		User: profileFromUserRow(fullRow),
 	})
 }
 
@@ -219,12 +214,7 @@ func (h *AccountHandler) UnlinkMinecraftHandler(w http.ResponseWriter, r *http.R
 	respond.WithJSON(w, http.StatusOK, struct {
 		User AccountProfile `json:"user"`
 	}{
-		User: profileFromUserRow(
-			fullRow.UserID, fullRow.DiscordID, fullRow.DiscordUsername,
-			fullRow.DiscordGlobalName, fullRow.DiscordAvatar,
-			fullRow.Role, fullRow.ThemePreference,
-			fullRow.PlayerID, fullRow.MinecraftID, fullRow.PlayerUsername,
-		),
+		User: profileFromUserRow(fullRow),
 	})
 }
 
@@ -378,12 +368,7 @@ func (h *AccountHandler) ListMyScreenshotsHandler(w http.ResponseWriter, r *http
 
 	items := make([]ScreenshotItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, buildScreenshotItem(
-			h.store, row.ScreenshotID, row.UploaderID, row.Title, row.Caption,
-			row.ObjectKey, row.ThumbKey, row.Width, row.Height, row.TakenAt, row.CreatedAt,
-			row.Dimension, row.CoordX, row.CoordY, row.CoordZ, row.MinecraftID, row.Username,
-			user, true,
-		))
+		items = append(items, buildScreenshotItem(h.store, row.Screenshot, Player{MinecraftID: row.MinecraftID, Username: row.Username}, user))
 	}
 
 	respond.WithJSON(w, http.StatusOK, struct {

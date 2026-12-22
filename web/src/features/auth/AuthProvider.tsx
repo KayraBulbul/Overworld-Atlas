@@ -1,9 +1,8 @@
-import { useCallback, useRef, type ReactNode } from 'react'
+import { useCallback, useMemo, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { AuthMeResponse } from './authApi'
 import { AuthContext } from './authContext'
 import {
-  authMeQueryKey,
+  cacheCurrentUser,
   useCurrentUser,
   useUpdateThemePreference,
 } from './useAuth'
@@ -11,42 +10,27 @@ import type { Theme } from '../theme/themeContext'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
-  const meQuery = useCurrentUser()
+  const { data, isPending: isLoading, isError } = useCurrentUser()
   const { mutate: mutateTheme } = useUpdateThemePreference()
-  const themeSeqRef = useRef(0)
-  const user = meQuery.data?.user ?? null
+  const user = data?.user ?? null
 
   const persistThemePreference = useCallback(
     (theme: Theme) => {
-      if (!user) {
-        return
+      if (user) {
+        // Per-call callbacks only fire for the latest mutate(), so stale
+        // responses from rapid theme toggles are ignored.
+        mutateTheme(theme, {
+          onSuccess: (saved) => cacheCurrentUser(queryClient, saved),
+        })
       }
-      const seq = ++themeSeqRef.current
-      mutateTheme(theme, {
-        onSuccess: (data) => {
-          // Ignore stale out-of-order responses from rapid theme toggles.
-          if (seq !== themeSeqRef.current) {
-            return
-          }
-          queryClient.setQueryData<AuthMeResponse>(authMeQueryKey, {
-            user: data.user,
-          })
-        },
-      })
     },
     [user, mutateTheme, queryClient],
   )
 
-  return (
-    <AuthContext
-      value={{
-        user,
-        isLoading: meQuery.isPending,
-        isError: meQuery.isError,
-        persistThemePreference,
-      }}
-    >
-      {children}
-    </AuthContext>
+  const value = useMemo(
+    () => ({ user, isLoading, isError, persistThemePreference }),
+    [user, isLoading, isError, persistThemePreference],
   )
+
+  return <AuthContext value={value}>{children}</AuthContext>
 }

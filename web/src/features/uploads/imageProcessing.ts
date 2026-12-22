@@ -1,20 +1,14 @@
-export const ALLOWED_IMAGE_MIME_TYPES = [
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-] as const
+type AllowedImageMimeType = 'image/png' | 'image/jpeg' | 'image/webp'
 
-export type AllowedImageMimeType = (typeof ALLOWED_IMAGE_MIME_TYPES)[number]
+type AllowedThumbMimeType = 'image/webp' | 'image/jpeg'
 
-export type AllowedThumbMimeType = 'image/webp' | 'image/jpeg'
-
-export const MAX_ORIGINAL_IMAGE_BYTES = 10 * 1024 * 1024
+const MAX_ORIGINAL_IMAGE_BYTES = 10 * 1024 * 1024
 export const AUTO_COMPRESS_THRESHOLD_BYTES = 5 * 1024 * 1024
-export const MAX_THUMB_IMAGE_BYTES = 1 * 1024 * 1024
-export const THUMB_MAX_EDGE = 960
-export const COMPRESSED_MAX_EDGE = 2560
+const MAX_THUMB_IMAGE_BYTES = 1 * 1024 * 1024
+const THUMB_MAX_EDGE = 960
+const COMPRESSED_MAX_EDGE = 2560
 
-export type PreparedImageUpload = {
+type PreparedImageUpload = {
   originalBlob: Blob
   originalContentType: AllowedImageMimeType
   thumbBlob: Blob
@@ -24,14 +18,8 @@ export type PreparedImageUpload = {
   wasCompressed: boolean
 }
 
-export function isAllowedImageMimeType(
-  value: string,
-): value is AllowedImageMimeType {
-  return (ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(value)
-}
-
 export function validateSelectedImageFile(file: File): string | null {
-  if (!isAllowedImageMimeType(file.type)) {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
     return 'Please choose a PNG, JPEG, or WebP image.'
   }
   if (file.size <= 0) {
@@ -280,7 +268,13 @@ export async function prepareImageForUpload(
   }
 }
 
-export function formatFileSize(bytes: number): string {
+export function describeImageFile(file: File): string {
+  const note =
+    file.size > AUTO_COMPRESS_THRESHOLD_BYTES ? ' (will optimize to WebP)' : ''
+  return `${file.name} · ${formatFileSize(file.size)}${note}`
+}
+
+function formatFileSize(bytes: number): string {
   if (bytes >= 1024 * 1024) {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
   }

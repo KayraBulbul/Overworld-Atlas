@@ -1,20 +1,25 @@
 import { useState, type FormEvent } from 'react'
-import { ApiError } from '../../api/client'
-import type { AdminPlayerOption, AuthUser, UserRole } from '../auth/authApi'
+import { describeError } from '../../api/client'
+import {
+  FormError,
+  FormFeedback,
+  type Feedback,
+} from '../../components/forms/FormFeedback'
+import { TextField } from '../../components/forms/TextField'
+import {
+  roleLabels,
+  type AdminUpdateMemberPayload,
+  type AuthUser,
+  type UserRole,
+} from '../auth/authApi'
 import {
   useAdminMembers,
   useCreateAdminMember,
   useUpdateAdminMember,
 } from '../auth/useAuth'
 
-const roleLabels: Record<UserRole, string> = {
-  applicant: 'Applicant',
-  member: 'Member',
-  admin: 'Admin',
-}
-
 export function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
-  const adminQuery = useAdminMembers(true)
+  const adminQuery = useAdminMembers()
   const createMutation = useCreateAdminMember()
   const updateMutation = useUpdateAdminMember()
 
@@ -30,140 +35,89 @@ export function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
   const [linkingMemberId, setLinkingMemberId] = useState<string | null>(null)
   const [inlineMcUsername, setInlineMcUsername] = useState('')
   const [inlineMcUuid, setInlineMcUuid] = useState('')
-  const [feedback, setFeedback] = useState<{
-    kind: 'error' | 'success'
-    message: string
-  } | null>(null)
+  const [feedback, setFeedback] = useState<Feedback | null>(null)
 
   const members = adminQuery.data?.members ?? []
   const players = adminQuery.data?.players ?? []
 
-  async function handleProvisionSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  async function submit(
+    action: () => Promise<unknown>,
+    success: string,
+    fallback: string,
+  ) {
     setFeedback(null)
-
     try {
-      await createMutation.mutateAsync({
-        discordId: discordId.trim(),
-        discordUsername: discordUsername.trim() || undefined,
-        role,
-        playerId:
-          linkMode === 'existing' && selectedPlayerId
-            ? selectedPlayerId
-            : undefined,
-        minecraftUsername:
-          linkMode === 'new' && minecraftUsername.trim()
-            ? minecraftUsername.trim()
-            : undefined,
-        minecraftId:
-          linkMode === 'new' && minecraftId.trim()
-            ? minecraftId.trim()
-            : undefined,
-      })
-
-      setDiscordId('')
-      setDiscordUsername('')
-      setSelectedPlayerId('')
-      setMinecraftUsername('')
-      setMinecraftId('')
-      setFeedback({
-        kind: 'success',
-        message: 'New member account added.',
-      })
+      await action()
+      setFeedback({ kind: 'success', message: success })
     } catch (error) {
-      setFeedback({
-        kind: 'error',
-        message:
-          error instanceof ApiError
-            ? error.message
-            : 'Unable to create member account right now.',
-      })
+      setFeedback({ kind: 'error', message: describeError(error, fallback) })
     }
   }
 
-  async function handleInlineMinecraftLink(
+  function updateMember(
+    member: AuthUser,
+    payload: AdminUpdateMemberPayload,
+    success: string,
+    fallback: string,
+  ) {
+    return submit(
+      () => updateMutation.mutateAsync({ userId: member.userId, payload }),
+      success,
+      fallback,
+    )
+  }
+
+  function handleProvisionSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const isNew = linkMode === 'new'
+
+    return submit(
+      async () => {
+        await createMutation.mutateAsync({
+          discordId: discordId.trim(),
+          discordUsername: discordUsername.trim() || undefined,
+          role,
+          playerId: (linkMode === 'existing' && selectedPlayerId) || undefined,
+          minecraftUsername: (isNew && minecraftUsername.trim()) || undefined,
+          minecraftId: (isNew && minecraftId.trim()) || undefined,
+        })
+        setDiscordId('')
+        setDiscordUsername('')
+        setSelectedPlayerId('')
+        setMinecraftUsername('')
+        setMinecraftId('')
+      },
+      'New member account added.',
+      'Unable to create member account right now.',
+    )
+  }
+
+  function handleInlineMinecraftLink(
     member: AuthUser,
     event: FormEvent<HTMLFormElement>,
   ) {
     event.preventDefault()
-    setFeedback(null)
-    try {
-      await updateMutation.mutateAsync({
-        userId: member.userId,
-        payload: {
-          minecraftUsername: inlineMcUsername.trim(),
-          minecraftId: inlineMcUuid.trim() || undefined,
-        },
-      })
-      setLinkingMemberId(null)
-      setInlineMcUsername('')
-      setInlineMcUuid('')
-      setFeedback({
-        kind: 'success',
-        message: `Linked Minecraft player to ${member.discordUsername}.`,
-      })
-    } catch (error) {
-      setFeedback({
-        kind: 'error',
-        message:
-          error instanceof ApiError
-            ? error.message
-            : 'Unable to link Minecraft player.',
-      })
-    }
+
+    return submit(
+      async () => {
+        await updateMutation.mutateAsync({
+          userId: member.userId,
+          payload: {
+            minecraftUsername: inlineMcUsername.trim(),
+            minecraftId: inlineMcUuid.trim() || undefined,
+          },
+        })
+        setInlineLookup(null)
+      },
+      `Linked Minecraft player to ${member.discordUsername}.`,
+      'Unable to link Minecraft player.',
+    )
   }
 
-  async function handleQuickRoleChange(member: AuthUser, nextRole: UserRole) {
-    setFeedback(null)
-    try {
-      await updateMutation.mutateAsync({
-        userId: member.userId,
-        payload: { role: nextRole },
-      })
-      setFeedback({
-        kind: 'success',
-        message: `Updated ${member.discordUsername} to ${roleLabels[nextRole]}.`,
-      })
-    } catch (error) {
-      setFeedback({
-        kind: 'error',
-        message:
-          error instanceof ApiError
-            ? error.message
-            : 'Unable to update member role.',
-      })
-    }
-  }
-
-  async function handlePlayerAssignment(
-    member: AuthUser,
-    nextPlayerId: string,
-  ) {
-    setFeedback(null)
-    try {
-      await updateMutation.mutateAsync({
-        userId: member.userId,
-        payload:
-          nextPlayerId === ''
-            ? { unlinkPlayer: true }
-            : { playerId: nextPlayerId },
-      })
-      setFeedback({
-        kind: 'success',
-        message:
-          nextPlayerId === ''
-            ? `Unlinked Minecraft player from ${member.discordUsername}.`
-            : `Linked Minecraft player to ${member.discordUsername}.`,
-      })
-    } catch (error) {
-      setFeedback({
-        kind: 'error',
-        message:
-          error instanceof ApiError
-            ? error.message
-            : 'Unable to update Minecraft player link.',
-      })
-    }
+  function setInlineLookup(memberId: string | null) {
+    setLinkingMemberId(memberId)
+    setInlineMcUsername('')
+    setInlineMcUuid('')
   }
 
   return (
@@ -183,33 +137,21 @@ export function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
         automatically via Mojang (with an optional manual UUID override).
       </p>
 
-      {feedback ? (
-        <p
-          className={
-            feedback.kind === 'error' ? 'form-error' : 'form-success-note'
-          }
-          role={feedback.kind === 'error' ? 'alert' : 'status'}
-        >
-          {feedback.message}
-        </p>
-      ) : null}
+      <FormFeedback feedback={feedback} />
 
       <form
         className="editor-form admin-provision-form"
         onSubmit={(e) => void handleProvisionSubmit(e)}
       >
         <div className="editor-field-grid">
-          <label className="editor-field">
-            <span>Discord user ID</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              required
-              placeholder="e.g. 123456789012345678"
-              value={discordId}
-              onChange={(e) => setDiscordId(e.target.value)}
-            />
-          </label>
+          <TextField
+            label="Discord user ID"
+            inputMode="numeric"
+            required
+            placeholder="e.g. 123456789012345678"
+            value={discordId}
+            onValueChange={setDiscordId}
+          />
           <label className="editor-field">
             <span>Role</span>
             <select
@@ -221,15 +163,12 @@ export function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
               <option value="applicant">Applicant</option>
             </select>
           </label>
-          <label className="editor-field">
-            <span>Discord handle (optional)</span>
-            <input
-              type="text"
-              placeholder="Refreshed on first login"
-              value={discordUsername}
-              onChange={(e) => setDiscordUsername(e.target.value)}
-            />
-          </label>
+          <TextField
+            label="Discord handle (optional)"
+            placeholder="Refreshed on first login"
+            value={discordUsername}
+            onValueChange={setDiscordUsername}
+          />
           <label className="editor-field">
             <span>Minecraft player link</span>
             <select
@@ -253,7 +192,7 @@ export function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
               onChange={(e) => setSelectedPlayerId(e.target.value)}
             >
               <option value="">Select a player...</option>
-              {players.map((p: AdminPlayerOption) => (
+              {players.map((p) => (
                 <option key={p.playerId} value={p.playerId}>
                   {p.username}
                   {p.linkedUserId ? ' (already linked)' : ''}
@@ -265,25 +204,19 @@ export function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
 
         {linkMode === 'new' ? (
           <div className="editor-field-grid">
-            <label className="editor-field">
-              <span>Minecraft Java username</span>
-              <input
-                type="text"
-                required
-                placeholder="e.g. Spizl"
-                value={minecraftUsername}
-                onChange={(e) => setMinecraftUsername(e.target.value)}
-              />
-            </label>
-            <label className="editor-field">
-              <span>Manual Minecraft UUID (optional)</span>
-              <input
-                type="text"
-                placeholder="Auto-resolved via Mojang if blank"
-                value={minecraftId}
-                onChange={(e) => setMinecraftId(e.target.value)}
-              />
-            </label>
+            <TextField
+              label="Minecraft Java username"
+              required
+              placeholder="e.g. Spizl"
+              value={minecraftUsername}
+              onValueChange={setMinecraftUsername}
+            />
+            <TextField
+              label="Manual Minecraft UUID (optional)"
+              placeholder="Auto-resolved via Mojang if blank"
+              value={minecraftId}
+              onValueChange={setMinecraftId}
+            />
           </div>
         ) : null}
 
@@ -301,9 +234,7 @@ export function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
       {adminQuery.isPending ? (
         <p className="account-subtext">Loading community accounts...</p>
       ) : adminQuery.isError ? (
-        <p className="form-error" role="alert">
-          Unable to load member accounts.
-        </p>
+        <FormError message="Unable to load member accounts." />
       ) : (
         <div className="admin-members-list">
           {members.map((member) => {
@@ -311,6 +242,7 @@ export function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
               (p) => !p.linkedUserId || p.linkedUserId === member.userId,
             )
             const isSelf = member.userId === currentUser.userId
+            const isLinking = member.userId === linkingMemberId
 
             return (
               <div className="admin-member-row" key={member.userId}>
@@ -331,12 +263,15 @@ export function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
                       aria-label={`Role for ${member.discordUsername}`}
                       value={member.role}
                       disabled={updateMutation.isPending}
-                      onChange={(e) =>
-                        void handleQuickRoleChange(
+                      onChange={(e) => {
+                        const nextRole = e.target.value as UserRole
+                        void updateMember(
                           member,
-                          e.target.value as UserRole,
+                          { role: nextRole },
+                          `Updated ${member.discordUsername} to ${roleLabels[nextRole]}.`,
+                          'Unable to update member role.',
                         )
-                      }
+                      }}
                     >
                       <option value="admin">Admin</option>
                       <option value="member" disabled={isSelf}>
@@ -354,9 +289,17 @@ export function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
                       aria-label={`Minecraft player for ${member.discordUsername}`}
                       value={member.player?.playerId ?? ''}
                       disabled={updateMutation.isPending}
-                      onChange={(e) =>
-                        void handlePlayerAssignment(member, e.target.value)
-                      }
+                      onChange={(e) => {
+                        const playerId = e.target.value
+                        void updateMember(
+                          member,
+                          playerId ? { playerId } : { unlinkPlayer: true },
+                          playerId
+                            ? `Linked Minecraft player to ${member.discordUsername}.`
+                            : `Unlinked Minecraft player from ${member.discordUsername}.`,
+                          'Unable to update Minecraft player link.',
+                        )
+                      }}
                     >
                       <option value="">Unlinked</option>
                       {availablePlayers.map((p) => (
@@ -370,47 +313,33 @@ export function AdminMembersPanel({ currentUser }: { currentUser: AuthUser }) {
                   <button
                     className="secondary-button"
                     type="button"
-                    onClick={() => {
-                      if (linkingMemberId === member.userId) {
-                        setLinkingMemberId(null)
-                      } else {
-                        setLinkingMemberId(member.userId)
-                        setInlineMcUsername('')
-                        setInlineMcUuid('')
-                      }
-                    }}
+                    onClick={() =>
+                      setInlineLookup(isLinking ? null : member.userId)
+                    }
                   >
-                    {linkingMemberId === member.userId
-                      ? 'Close lookup'
-                      : 'Link by username'}
+                    {isLinking ? 'Close lookup' : 'Link by username'}
                   </button>
                 </div>
 
-                {linkingMemberId === member.userId ? (
+                {isLinking ? (
                   <form
                     className="editor-form admin-inline-lookup"
                     onSubmit={(e) => void handleInlineMinecraftLink(member, e)}
                   >
                     <div className="editor-field-grid">
-                      <label className="editor-field">
-                        <span>Minecraft Java username</span>
-                        <input
-                          type="text"
-                          required
-                          placeholder="e.g. Spizl"
-                          value={inlineMcUsername}
-                          onChange={(e) => setInlineMcUsername(e.target.value)}
-                        />
-                      </label>
-                      <label className="editor-field">
-                        <span>Manual UUID (optional)</span>
-                        <input
-                          type="text"
-                          placeholder="Auto-resolved via Mojang if blank"
-                          value={inlineMcUuid}
-                          onChange={(e) => setInlineMcUuid(e.target.value)}
-                        />
-                      </label>
+                      <TextField
+                        label="Minecraft Java username"
+                        required
+                        placeholder="e.g. Spizl"
+                        value={inlineMcUsername}
+                        onValueChange={setInlineMcUsername}
+                      />
+                      <TextField
+                        label="Manual UUID (optional)"
+                        placeholder="Auto-resolved via Mojang if blank"
+                        value={inlineMcUuid}
+                        onValueChange={setInlineMcUuid}
+                      />
                     </div>
                     <div className="editor-actions">
                       <button

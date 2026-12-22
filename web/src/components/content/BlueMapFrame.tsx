@@ -5,13 +5,13 @@ const slowLoadTimeoutMs = 12_000
 type BlueMapFrameProps = {
   src: string
   title?: string
-  variant?: 'full' | 'embedded' | 'vantage'
+  isVantage?: boolean
 }
 
 export function BlueMapFrame({
   src,
   title = 'Overworld Atlas live world map',
-  variant = 'full',
+  isVantage = false,
 }: BlueMapFrameProps) {
   const [frameState, setFrameState] = useState<'loading' | 'loaded' | 'slow'>(
     'loading',
@@ -25,20 +25,12 @@ export function BlueMapFrame({
     return () => window.clearTimeout(timer)
   }, [src])
 
-  const isVantage = variant === 'vantage'
-
-  const stageClass = isVantage
-    ? 'bluemap-stage bluemap-stage-vantage'
-    : 'bluemap-stage'
-
-  const frameClass = isVantage
-    ? 'bluemap-frame bluemap-frame-vantage'
-    : variant === 'embedded'
-      ? 'bluemap-frame bluemap-frame-embedded'
-      : 'bluemap-frame'
-
   return (
-    <div className={stageClass}>
+    <div
+      className={
+        isVantage ? 'bluemap-stage bluemap-stage-vantage' : 'bluemap-stage'
+      }
+    >
       {frameState === 'loading' ? (
         <p className="bluemap-status" role="status">
           Loading live world map...
@@ -58,7 +50,9 @@ export function BlueMapFrame({
         </p>
       ) : null}
       <iframe
-        className={frameClass}
+        className={
+          isVantage ? 'bluemap-frame bluemap-frame-vantage' : 'bluemap-frame'
+        }
         src={src}
         title={title}
         loading="eager"

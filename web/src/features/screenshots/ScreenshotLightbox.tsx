@@ -1,16 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ApiError } from '../../api/client'
-import { formatStoryDate } from '../../api/dateTime'
+import { describeError } from '../../api/client'
+import { formatStoryDate, utcIsoToMelbourneInput } from '../../api/dateTime'
 import { ConfirmDialog } from '../../components/content/ConfirmDialog'
+import { FormError } from '../../components/forms/FormFeedback'
 import { AccessDialog } from '../access/AccessDialog'
 import { PlayerHead } from '../server-status/PlayerHead'
+import { ScreenshotMetadataFields } from './ScreenshotMetadataFields'
 import {
   buildScreenshotMapLink,
   dimensionLabels,
+  emptyScreenshotMetadata,
   formatScreenshotCoords,
   parseScreenshotMetadataForm,
-  type ScreenshotDimension,
   type ScreenshotItem,
 } from './screenshotsApi'
 import { useDeleteScreenshot, useUpdateScreenshot } from './useScreenshots'
@@ -18,45 +20,21 @@ import { useDeleteScreenshot, useUpdateScreenshot } from './useScreenshots'
 type ScreenshotLightboxProps = {
   screenshot: ScreenshotItem | null
   open: boolean
-  isLoading?: boolean
-  errorMessage?: string | null
-  hasPrevious?: boolean
-  hasNext?: boolean
+  isLoading: boolean
+  errorMessage: string | null
   onPrevious?: () => void
   onNext?: () => void
   onClose: () => void
-  onDeleted?: (id: string) => void
-}
-
-const melbourneDateInputFormatter = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Australia/Melbourne',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
-
-function isoToMelbourneDateInput(iso: string | null | undefined): string {
-  if (!iso) {
-    return ''
-  }
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) {
-    return ''
-  }
-  return melbourneDateInputFormatter.format(date)
 }
 
 export function ScreenshotLightbox({
   screenshot,
   open,
-  isLoading = false,
-  errorMessage = null,
-  hasPrevious = false,
-  hasNext = false,
+  isLoading,
+  errorMessage,
   onPrevious,
   onNext,
   onClose,
-  onDeleted,
 }: ScreenshotLightboxProps) {
   const updateMutation = useUpdateScreenshot()
   const deleteMutation = useDeleteScreenshot()
@@ -64,14 +42,8 @@ export function ScreenshotLightbox({
   const [isEditing, setIsEditing] = useState(false)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
-  const [title, setTitle] = useState('')
-  const [caption, setCaption] = useState('')
-  const [takenDate, setTakenDate] = useState('')
   const [initialTakenDate, setInitialTakenDate] = useState('')
-  const [dimension, setDimension] = useState<ScreenshotDimension | ''>('')
-  const [coordX, setCoordX] = useState('')
-  const [coordY, setCoordY] = useState('')
-  const [coordZ, setCoordZ] = useState('')
+  const [metadata, setMetadata] = useState(emptyScreenshotMetadata)
 
   useEffect(() => {
     setIsEditing(false)
@@ -84,43 +56,34 @@ export function ScreenshotLightbox({
       return
     }
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'ArrowLeft' && hasPrevious && onPrevious) {
+      if (event.key === 'ArrowLeft' && onPrevious) {
         event.preventDefault()
         onPrevious()
-      } else if (event.key === 'ArrowRight' && hasNext && onNext) {
+      } else if (event.key === 'ArrowRight' && onNext) {
         event.preventDefault()
         onNext()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [
-    open,
-    isEditing,
-    confirmDeleteOpen,
-    hasPrevious,
-    hasNext,
-    onPrevious,
-    onNext,
-  ])
+  }, [open, isEditing, confirmDeleteOpen, onPrevious, onNext])
 
   function beginEditing() {
     if (!screenshot) {
       return
     }
-    const initialDate = isoToMelbourneDateInput(screenshot.takenAt)
-    setTitle(screenshot.title)
-    setCaption(screenshot.caption)
-    setTakenDate(initialDate)
-    setInitialTakenDate(initialDate)
-    setDimension(screenshot.dimension ?? '')
-    setCoordX(screenshot.coordinates ? String(screenshot.coordinates.x) : '')
-    setCoordY(
-      typeof screenshot.coordinates?.y === 'number'
-        ? String(screenshot.coordinates.y)
-        : '',
-    )
-    setCoordZ(screenshot.coordinates ? String(screenshot.coordinates.z) : '')
+    const { title, caption, dimension, coordinates } = screenshot
+    const takenDate = utcIsoToMelbourneInput(screenshot.takenAt).slice(0, 10)
+    setInitialTakenDate(takenDate)
+    setMetadata({
+      title,
+      caption,
+      takenDate,
+      dimension: dimension ?? '',
+      coordX: String(coordinates?.x ?? ''),
+      coordY: String(coordinates?.y ?? ''),
+      coordZ: String(coordinates?.z ?? ''),
+    })
     setFormError(null)
     setIsEditing(true)
   }
@@ -131,17 +94,13 @@ export function ScreenshotLightbox({
       return
     }
     setFormError(null)
+    const { takenDate } = metadata
     const parsed = parseScreenshotMetadataForm({
-      title,
-      caption,
+      ...metadata,
       takenDate: takenDate !== initialTakenDate ? takenDate : '',
-      dimension,
-      coordX,
-      coordY,
-      coordZ,
     })
-    if (parsed.error || !parsed.payload) {
-      setFormError(parsed.error ?? 'Check your screenshot details.')
+    if (!parsed.payload) {
+      setFormError(parsed.error)
       return
     }
     try {
@@ -152,9 +111,7 @@ export function ScreenshotLightbox({
       setIsEditing(false)
     } catch (error) {
       setFormError(
-        error instanceof ApiError
-          ? error.message
-          : 'Unable to save screenshot details right now.',
+        describeError(error, 'Unable to save screenshot details right now.'),
       )
     }
   }
@@ -167,14 +124,11 @@ export function ScreenshotLightbox({
     try {
       await deleteMutation.mutateAsync(screenshot.id)
       setConfirmDeleteOpen(false)
-      onDeleted?.(screenshot.id)
       onClose()
     } catch (error) {
       setConfirmDeleteOpen(false)
       setFormError(
-        error instanceof ApiError
-          ? error.message
-          : 'Unable to delete this screenshot right now.',
+        describeError(error, 'Unable to delete this screenshot right now.'),
       )
     }
   }
@@ -218,12 +172,12 @@ export function ScreenshotLightbox({
                 height={screenshot.height}
                 alt={screenshot.title}
               />
-              {hasPrevious || hasNext ? (
+              {onPrevious || onNext ? (
                 <div className="lightbox-nav-controls">
                   <button
                     className="secondary-button"
                     type="button"
-                    disabled={!hasPrevious}
+                    disabled={!onPrevious}
                     onClick={onPrevious}
                     aria-label="Previous screenshot"
                   >
@@ -232,7 +186,7 @@ export function ScreenshotLightbox({
                   <button
                     className="secondary-button"
                     type="button"
-                    disabled={!hasNext}
+                    disabled={!onNext}
                     onClick={onNext}
                     aria-label="Next screenshot"
                   >
@@ -252,90 +206,12 @@ export function ScreenshotLightbox({
                   <p className="eyebrow">Edit screenshot</p>
                   <h2 id="screenshot-lightbox-title">Update details</h2>
 
-                  <label className="editor-field">
-                    <span>Title</span>
-                    <input
-                      type="text"
-                      required
-                      minLength={3}
-                      maxLength={160}
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                    />
-                  </label>
+                  <ScreenshotMetadataFields
+                    values={metadata}
+                    onChange={setMetadata}
+                  />
 
-                  <label className="editor-field">
-                    <span>Caption (optional)</span>
-                    <textarea
-                      maxLength={1000}
-                      rows={3}
-                      value={caption}
-                      onChange={(e) => setCaption(e.target.value)}
-                    />
-                  </label>
-
-                  <div className="editor-field-grid">
-                    <label className="editor-field">
-                      <span>Date taken</span>
-                      <input
-                        type="date"
-                        value={takenDate}
-                        onChange={(e) => setTakenDate(e.target.value)}
-                      />
-                    </label>
-                    <label className="editor-field">
-                      <span>Dimension</span>
-                      <select
-                        value={dimension}
-                        onChange={(e) =>
-                          setDimension(
-                            e.target.value as ScreenshotDimension | '',
-                          )
-                        }
-                      >
-                        <option value="">Not specified</option>
-                        <option value="overworld">Overworld</option>
-                        <option value="nether">Nether</option>
-                        <option value="end">The End</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <div className="coord-field-grid">
-                    <label className="editor-field">
-                      <span>X</span>
-                      <input
-                        type="number"
-                        step={1}
-                        value={coordX}
-                        onChange={(e) => setCoordX(e.target.value)}
-                      />
-                    </label>
-                    <label className="editor-field">
-                      <span>Y</span>
-                      <input
-                        type="number"
-                        step={1}
-                        value={coordY}
-                        onChange={(e) => setCoordY(e.target.value)}
-                      />
-                    </label>
-                    <label className="editor-field">
-                      <span>Z</span>
-                      <input
-                        type="number"
-                        step={1}
-                        value={coordZ}
-                        onChange={(e) => setCoordZ(e.target.value)}
-                      />
-                    </label>
-                  </div>
-
-                  {formError ? (
-                    <p className="form-error" role="alert">
-                      {formError}
-                    </p>
-                  ) : null}
+                  <FormError message={formError} />
 
                   <div className="confirm-dialog-actions">
                     <button
@@ -365,11 +241,7 @@ export function ScreenshotLightbox({
                   </p>
                   <h2 id="screenshot-lightbox-title">{screenshot.title}</h2>
 
-                  {formError ? (
-                    <p className="form-error" role="alert">
-                      {formError}
-                    </p>
-                  ) : null}
+                  <FormError message={formError} />
 
                   <div className="detail-person">
                     <PlayerHead uuid={screenshot.uploader.minecraftId} />
