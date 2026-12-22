@@ -48,10 +48,5 @@ func ParseUUID(raw string) (pgtype.UUID, error) {
 
 // FormatUUID returns a canonical lowercase hyphenated UUID string, or "" if invalid.
 func FormatUUID(id pgtype.UUID) string {
-	if !id.Valid {
-		return ""
-	}
-	b := id.Bytes
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
-		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+	return id.String()
 }
