@@ -161,12 +161,7 @@ func (e *EventsHandler) GetEventBySlugHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	w.Header().Add("Vary", "Cookie")
-	if authenticated || !event.IsPublished {
-		w.Header().Set("Cache-Control", "no-store")
-	} else {
-		w.Header().Set("Cache-Control", "private, no-cache")
-	}
+	setViewerCacheHeaders(w, authenticated || !event.IsPublished)
 
 	respond.WithJSON(w, http.StatusOK, EventDetail{
 		EventSummary: EventSummary{
@@ -227,6 +222,52 @@ func validateEventFields(req eventWriteRequest) (title, description string, star
 	return title, description, startDate, endDate, ""
 }
 
+// writtenEventDetail is the response for an event its organiser or an admin has just saved.
+func writtenEventDetail(ev database.Event, organiser Player, now time.Time) EventDetail {
+	return EventDetail{
+		EventSummary: EventSummary{
+			Slug:        ev.Slug,
+			Title:       ev.Title,
+			Description: ev.Description,
+			Organiser:   organiser,
+			StartDate:   ev.StartDate,
+			EndDate:     ev.EndDate,
+			PublishedAt: ev.PublishedAt,
+			Status:      deriveEventStatus(ev.StartDate, ev.EndDate, now),
+		},
+		UpdatedAt:   ev.UpdatedAt,
+		IsPublished: ev.IsPublished,
+		CanManage:   true,
+	}
+}
+
+// loadManagedEvent resolves the signed-in user and the event named in the path, writing the
+// error response itself when the caller may not go on to edit or delete it.
+func (e *EventsHandler) loadManagedEvent(w http.ResponseWriter, r *http.Request, action, verb string) (*auth.SessionUser, database.GetEventBySlugAnyStatusRow, bool) {
+	var none database.GetEventBySlugAnyStatusRow
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		respond.WithError(w, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
+		return nil, none, false
+	}
+
+	existing, err := e.queries.GetEventBySlugAnyStatus(r.Context(), strings.TrimSpace(r.PathValue("slug")))
+	if errors.Is(err, pgx.ErrNoRows) {
+		respond.WithError(w, http.StatusNotFound, "event_not_found", "event not found")
+		return nil, none, false
+	}
+	if err != nil {
+		serverError(w, e.logger, "error loading event for "+action, err)
+		return nil, none, false
+	}
+
+	if !user.CanManageOwner(existing.OrganiserID) {
+		respond.WithError(w, http.StatusForbidden, "forbidden", "You do not have permission to "+verb+" this event.")
+		return nil, none, false
+	}
+	return user, existing, true
+}
+
 func (e *EventsHandler) CreateEventHandler(w http.ResponseWriter, r *http.Request) {
 	user, ok := auth.UserFromContext(r.Context())
 	if !ok {
@@ -249,10 +290,7 @@ func (e *EventsHandler) CreateEventHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	isPublished := false
-	if req.IsPublished != nil {
-		isPublished = *req.IsPublished
-	}
+	isPublished := req.IsPublished != nil && *req.IsPublished
 
 	slug, err := uniqueSlug(r.Context(), slugifyTitle(title), e.queries.EventSlugExists)
 	if err != nil {
@@ -293,21 +331,8 @@ func (e *EventsHandler) CreateEventHandler(w http.ResponseWriter, r *http.Reques
 			return txErr
 		}
 		if created.IsPublished {
-			return e.notifier.NotifyEventPublishedTx(
-				r.Context(),
-				q,
-				created.EventID,
-				created.OrganiserID,
-				user.MinecraftUsername,
-				user.MinecraftID,
-				created.Slug,
-				created.Title,
-				created.Description,
-				created.StartDate,
-				created.EndDate,
-				created.PublishedAt,
-				nowTime,
-			)
+			return e.notifier.NotifyEventPublishedTx(r.Context(), q, created.EventID, created.OrganiserID, user.MinecraftUsername, user.MinecraftID,
+				created.Slug, created.Title, created.Description, created.StartDate, created.EndDate, created.PublishedAt, nowTime)
 		}
 		return nil
 	})
@@ -320,43 +345,12 @@ func (e *EventsHandler) CreateEventHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	respond.WithJSON(w, http.StatusCreated, EventDetail{
-		EventSummary: EventSummary{
-			Slug:        created.Slug,
-			Title:       created.Title,
-			Description: created.Description,
-			Organiser:   Player{MinecraftID: user.MinecraftID, Username: user.MinecraftUsername},
-			StartDate:   created.StartDate,
-			EndDate:     created.EndDate,
-			PublishedAt: created.PublishedAt,
-			Status:      deriveEventStatus(created.StartDate, created.EndDate, nowTime),
-		},
-		UpdatedAt:   created.UpdatedAt,
-		IsPublished: created.IsPublished,
-		CanManage:   true,
-	})
+	respond.WithJSON(w, http.StatusCreated, writtenEventDetail(created, Player{MinecraftID: user.MinecraftID, Username: user.MinecraftUsername}, nowTime))
 }
 
 func (e *EventsHandler) UpdateEventHandler(w http.ResponseWriter, r *http.Request) {
-	user, ok := auth.UserFromContext(r.Context())
+	_, existing, ok := e.loadManagedEvent(w, r, "update", "edit")
 	if !ok {
-		respond.WithError(w, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
-		return
-	}
-
-	slug := strings.TrimSpace(r.PathValue("slug"))
-	existing, err := e.queries.GetEventBySlugAnyStatus(r.Context(), slug)
-	if errors.Is(err, pgx.ErrNoRows) {
-		respond.WithError(w, http.StatusNotFound, "event_not_found", "event not found")
-		return
-	}
-	if err != nil {
-		serverError(w, e.logger, "error loading event for update", err)
-		return
-	}
-
-	if !user.CanManageOwner(existing.OrganiserID) {
-		respond.WithError(w, http.StatusForbidden, "forbidden", "You do not have permission to edit this event.")
 		return
 	}
 
@@ -384,7 +378,7 @@ func (e *EventsHandler) UpdateEventHandler(w http.ResponseWriter, r *http.Reques
 	}
 
 	var updated database.Event
-	err = runInTx(r.Context(), e.txStarter, e.queries, func(q *database.Queries) error {
+	err := runInTx(r.Context(), e.txStarter, e.queries, func(q *database.Queries) error {
 		var txErr error
 		updated, txErr = q.UpdateEvent(r.Context(), database.UpdateEventParams{
 			EventID:     existing.EventID,
@@ -403,21 +397,8 @@ func (e *EventsHandler) UpdateEventHandler(w http.ResponseWriter, r *http.Reques
 			if txErr = e.notifier.CancelPendingEventRemindersTx(r.Context(), q, updated.EventID); txErr != nil {
 				return txErr
 			}
-			return e.notifier.NotifyEventPublishedTx(
-				r.Context(),
-				q,
-				updated.EventID,
-				updated.OrganiserID,
-				existing.Username,
-				existing.MinecraftID,
-				updated.Slug,
-				updated.Title,
-				updated.Description,
-				updated.StartDate,
-				updated.EndDate,
-				updated.PublishedAt,
-				nowTime,
-			)
+			return e.notifier.NotifyEventPublishedTx(r.Context(), q, updated.EventID, updated.OrganiserID, existing.Username, existing.MinecraftID,
+				updated.Slug, updated.Title, updated.Description, updated.StartDate, updated.EndDate, updated.PublishedAt, nowTime)
 		}
 		return e.notifier.CancelPendingEventNotificationsTx(r.Context(), q, updated.EventID)
 	})
@@ -426,43 +407,12 @@ func (e *EventsHandler) UpdateEventHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	respond.WithJSON(w, http.StatusOK, EventDetail{
-		EventSummary: EventSummary{
-			Slug:        updated.Slug,
-			Title:       updated.Title,
-			Description: updated.Description,
-			Organiser:   Player{MinecraftID: existing.MinecraftID, Username: existing.Username},
-			StartDate:   updated.StartDate,
-			EndDate:     updated.EndDate,
-			PublishedAt: updated.PublishedAt,
-			Status:      deriveEventStatus(updated.StartDate, updated.EndDate, nowTime),
-		},
-		UpdatedAt:   updated.UpdatedAt,
-		IsPublished: updated.IsPublished,
-		CanManage:   true,
-	})
+	respond.WithJSON(w, http.StatusOK, writtenEventDetail(updated, Player{MinecraftID: existing.MinecraftID, Username: existing.Username}, nowTime))
 }
 
 func (e *EventsHandler) DeleteEventHandler(w http.ResponseWriter, r *http.Request) {
-	user, ok := auth.UserFromContext(r.Context())
+	_, existing, ok := e.loadManagedEvent(w, r, "delete", "delete")
 	if !ok {
-		respond.WithError(w, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
-		return
-	}
-
-	slug := strings.TrimSpace(r.PathValue("slug"))
-	existing, err := e.queries.GetEventBySlugAnyStatus(r.Context(), slug)
-	if errors.Is(err, pgx.ErrNoRows) {
-		respond.WithError(w, http.StatusNotFound, "event_not_found", "event not found")
-		return
-	}
-	if err != nil {
-		serverError(w, e.logger, "error loading event for delete", err)
-		return
-	}
-
-	if !user.CanManageOwner(existing.OrganiserID) {
-		respond.WithError(w, http.StatusForbidden, "forbidden", "You do not have permission to delete this event.")
 		return
 	}
 

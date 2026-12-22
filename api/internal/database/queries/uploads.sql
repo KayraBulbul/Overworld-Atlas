@@ -18,20 +18,7 @@ INSERT INTO pending_uploads (
   expires_at
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-RETURNING
-  upload_id,
-  user_id,
-  purpose,
-  object_key,
-  thumb_key,
-  content_type,
-  thumb_content_type,
-  size_bytes,
-  thumb_size_bytes,
-  width,
-  height,
-  created_at,
-  expires_at;
+RETURNING *;
 
 -- name: CountActivePendingUploadsByUser :one
 SELECT COUNT(*)
@@ -39,20 +26,7 @@ FROM pending_uploads
 WHERE user_id = $1 AND expires_at > $2;
 
 -- name: GetPendingUploadForUser :one
-SELECT
-  upload_id,
-  user_id,
-  purpose,
-  object_key,
-  thumb_key,
-  content_type,
-  thumb_content_type,
-  size_bytes,
-  thumb_size_bytes,
-  width,
-  height,
-  created_at,
-  expires_at
+SELECT *
 FROM pending_uploads
 WHERE upload_id = $1 AND user_id = $2 AND purpose = $3;
 
@@ -62,20 +36,7 @@ WHERE upload_id = $1
   AND user_id = $2
   AND purpose = $3
   AND expires_at > $4
-RETURNING
-  upload_id,
-  user_id,
-  purpose,
-  object_key,
-  thumb_key,
-  content_type,
-  thumb_content_type,
-  size_bytes,
-  thumb_size_bytes,
-  width,
-  height,
-  created_at,
-  expires_at;
+RETURNING *;
 
 -- name: ListExpiredPendingUploads :many
 SELECT

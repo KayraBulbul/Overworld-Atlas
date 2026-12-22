@@ -21,44 +21,11 @@ INSERT INTO screenshots (
 VALUES (
   $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17
 )
-RETURNING
-  screenshot_id,
-  uploader_id,
-  title,
-  caption,
-  object_key,
-  thumb_key,
-  content_type,
-  size_bytes,
-  width,
-  height,
-  taken_at,
-  dimension,
-  coord_x,
-  coord_y,
-  coord_z,
-  created_at,
-  updated_at;
+RETURNING *;
 
 -- name: GetScreenshotByID :one
 SELECT
-  sc.screenshot_id,
-  sc.uploader_id,
-  sc.title,
-  sc.caption,
-  sc.object_key,
-  sc.thumb_key,
-  sc.content_type,
-  sc.size_bytes,
-  sc.width,
-  sc.height,
-  sc.taken_at,
-  sc.dimension,
-  sc.coord_x,
-  sc.coord_y,
-  sc.coord_z,
-  sc.created_at,
-  sc.updated_at,
+  sqlc.embed(sc),
   p.minecraft_id,
   p.username
 FROM screenshots AS sc
@@ -68,23 +35,7 @@ WHERE sc.screenshot_id = $1;
 
 -- name: GetPageOfScreenshots :many
 SELECT
-  sc.screenshot_id,
-  sc.uploader_id,
-  sc.title,
-  sc.caption,
-  sc.object_key,
-  sc.thumb_key,
-  sc.content_type,
-  sc.size_bytes,
-  sc.width,
-  sc.height,
-  sc.taken_at,
-  sc.dimension,
-  sc.coord_x,
-  sc.coord_y,
-  sc.coord_z,
-  sc.created_at,
-  sc.updated_at,
+  sqlc.embed(sc),
   p.minecraft_id,
   p.username
 FROM screenshots AS sc
@@ -99,23 +50,7 @@ FROM screenshots;
 
 -- name: GetPageOfScreenshotsByDimension :many
 SELECT
-  sc.screenshot_id,
-  sc.uploader_id,
-  sc.title,
-  sc.caption,
-  sc.object_key,
-  sc.thumb_key,
-  sc.content_type,
-  sc.size_bytes,
-  sc.width,
-  sc.height,
-  sc.taken_at,
-  sc.dimension,
-  sc.coord_x,
-  sc.coord_y,
-  sc.coord_z,
-  sc.created_at,
-  sc.updated_at,
+  sqlc.embed(sc),
   p.minecraft_id,
   p.username
 FROM screenshots AS sc
@@ -132,23 +67,7 @@ WHERE dimension = $1;
 
 -- name: ListScreenshotsByUploader :many
 SELECT
-  sc.screenshot_id,
-  sc.uploader_id,
-  sc.title,
-  sc.caption,
-  sc.object_key,
-  sc.thumb_key,
-  sc.content_type,
-  sc.size_bytes,
-  sc.width,
-  sc.height,
-  sc.taken_at,
-  sc.dimension,
-  sc.coord_x,
-  sc.coord_y,
-  sc.coord_z,
-  sc.created_at,
-  sc.updated_at,
+  sqlc.embed(sc),
   p.minecraft_id,
   p.username
 FROM screenshots AS sc
@@ -170,24 +89,7 @@ SET
   coord_z = $8,
   updated_at = $9
 WHERE screenshot_id = $1
-RETURNING
-  screenshot_id,
-  uploader_id,
-  title,
-  caption,
-  object_key,
-  thumb_key,
-  content_type,
-  size_bytes,
-  width,
-  height,
-  taken_at,
-  dimension,
-  coord_x,
-  coord_y,
-  coord_z,
-  created_at,
-  updated_at;
+RETURNING *;
 
 -- name: DeleteScreenshot :exec
 DELETE FROM screenshots

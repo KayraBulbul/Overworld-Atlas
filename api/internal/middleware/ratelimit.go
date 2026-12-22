@@ -42,18 +42,23 @@ func newRateLimiterStore(reqPerSec float64, burst int) *rateLimiterStore {
 	}
 }
 
+// sweep drops visitors idle for longer than rateLimiterEntryTTL. Callers hold s.mu.
+func (s *rateLimiterStore) sweep(now time.Time) {
+	for k, v := range s.visitors {
+		if now.Sub(v.lastSeen) > rateLimiterEntryTTL {
+			delete(s.visitors, k)
+		}
+	}
+	s.lastSweep = now
+}
+
 func (s *rateLimiterStore) allow(key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	now := s.now()
 	if now.Sub(s.lastSweep) >= rateLimiterSweepEvery {
-		for k, v := range s.visitors {
-			if now.Sub(v.lastSeen) > rateLimiterEntryTTL {
-				delete(s.visitors, k)
-			}
-		}
-		s.lastSweep = now
+		s.sweep(now)
 	}
 
 	entry, ok := s.visitors[key]
@@ -61,12 +66,7 @@ func (s *rateLimiterStore) allow(key string) bool {
 		if len(s.visitors) >= rateLimiterMaxEntries {
 			// Rate-limit overflow rescans to once per second so a flood doesn't rescan under lock on every packet.
 			if now.Sub(s.lastSweep) >= time.Second {
-				for k, v := range s.visitors {
-					if now.Sub(v.lastSeen) > rateLimiterEntryTTL {
-						delete(s.visitors, k)
-					}
-				}
-				s.lastSweep = now
+				s.sweep(now)
 			}
 			if len(s.visitors) >= rateLimiterMaxEntries {
 				return false

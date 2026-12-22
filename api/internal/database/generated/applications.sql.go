@@ -25,20 +25,7 @@ SET
 WHERE
   application_id = $1
   AND status = 'pending'
-RETURNING
-  application_id,
-  user_id,
-  minecraft_username,
-  minecraft_uuid,
-  introduction,
-  rules_accepted_at,
-  status,
-  decision_reason,
-  admin_note,
-  reviewed_by,
-  reviewed_at,
-  created_at,
-  updated_at
+RETURNING application_id, user_id, minecraft_username, minecraft_uuid, introduction, rules_accepted_at, status, decision_reason, admin_note, reviewed_by, reviewed_at, created_at, updated_at
 `
 
 type ApproveApplicationParams struct {
@@ -106,20 +93,7 @@ INSERT INTO applications (
   updated_at
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING
-  application_id,
-  user_id,
-  minecraft_username,
-  minecraft_uuid,
-  introduction,
-  rules_accepted_at,
-  status,
-  decision_reason,
-  admin_note,
-  reviewed_by,
-  reviewed_at,
-  created_at,
-  updated_at
+RETURNING application_id, user_id, minecraft_username, minecraft_uuid, introduction, rules_accepted_at, status, decision_reason, admin_note, reviewed_by, reviewed_at, created_at, updated_at
 `
 
 type CreateApplicationParams struct {
@@ -177,20 +151,7 @@ SET
 WHERE
   application_id = $1
   AND status = 'pending'
-RETURNING
-  application_id,
-  user_id,
-  minecraft_username,
-  minecraft_uuid,
-  introduction,
-  rules_accepted_at,
-  status,
-  decision_reason,
-  admin_note,
-  reviewed_by,
-  reviewed_at,
-  created_at,
-  updated_at
+RETURNING application_id, user_id, minecraft_username, minecraft_uuid, introduction, rules_accepted_at, status, decision_reason, admin_note, reviewed_by, reviewed_at, created_at, updated_at
 `
 
 type DenyApplicationParams struct {
@@ -230,19 +191,7 @@ func (q *Queries) DenyApplication(ctx context.Context, arg DenyApplicationParams
 
 const getAdminApplicationByID = `-- name: GetAdminApplicationByID :one
 SELECT
-  a.application_id,
-  a.user_id,
-  a.minecraft_username,
-  a.minecraft_uuid,
-  a.introduction,
-  a.rules_accepted_at,
-  a.status,
-  a.decision_reason,
-  a.admin_note,
-  a.reviewed_by,
-  a.reviewed_at,
-  a.created_at,
-  a.updated_at,
+  a.application_id, a.user_id, a.minecraft_username, a.minecraft_uuid, a.introduction, a.rules_accepted_at, a.status, a.decision_reason, a.admin_note, a.reviewed_by, a.reviewed_at, a.created_at, a.updated_at,
   u.discord_id,
   u.discord_username,
   u.discord_global_name,
@@ -310,20 +259,7 @@ func (q *Queries) GetAdminApplicationByID(ctx context.Context, applicationID pgt
 }
 
 const getApplicationByID = `-- name: GetApplicationByID :one
-SELECT
-  application_id,
-  user_id,
-  minecraft_username,
-  minecraft_uuid,
-  introduction,
-  rules_accepted_at,
-  status,
-  decision_reason,
-  admin_note,
-  reviewed_by,
-  reviewed_at,
-  created_at,
-  updated_at
+SELECT application_id, user_id, minecraft_username, minecraft_uuid, introduction, rules_accepted_at, status, decision_reason, admin_note, reviewed_by, reviewed_at, created_at, updated_at
 FROM applications
 WHERE application_id = $1
 `
@@ -350,20 +286,7 @@ func (q *Queries) GetApplicationByID(ctx context.Context, applicationID pgtype.U
 }
 
 const getApplicationByIDForUpdate = `-- name: GetApplicationByIDForUpdate :one
-SELECT
-  application_id,
-  user_id,
-  minecraft_username,
-  minecraft_uuid,
-  introduction,
-  rules_accepted_at,
-  status,
-  decision_reason,
-  admin_note,
-  reviewed_by,
-  reviewed_at,
-  created_at,
-  updated_at
+SELECT application_id, user_id, minecraft_username, minecraft_uuid, introduction, rules_accepted_at, status, decision_reason, admin_note, reviewed_by, reviewed_at, created_at, updated_at
 FROM applications
 WHERE application_id = $1
 FOR UPDATE
@@ -409,19 +332,7 @@ func (q *Queries) HasPendingApplicationByUserID(ctx context.Context, userID pgty
 
 const listAdminApplications = `-- name: ListAdminApplications :many
 SELECT
-  a.application_id,
-  a.user_id,
-  a.minecraft_username,
-  a.minecraft_uuid,
-  a.introduction,
-  a.rules_accepted_at,
-  a.status,
-  a.decision_reason,
-  a.admin_note,
-  a.reviewed_by,
-  a.reviewed_at,
-  a.created_at,
-  a.updated_at,
+  a.application_id, a.user_id, a.minecraft_username, a.minecraft_uuid, a.introduction, a.rules_accepted_at, a.status, a.decision_reason, a.admin_note, a.reviewed_by, a.reviewed_at, a.created_at, a.updated_at,
   u.discord_id,
   u.discord_username,
   u.discord_global_name,

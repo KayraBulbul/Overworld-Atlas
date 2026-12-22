@@ -187,51 +187,79 @@ func validateScreenshotMetadata(in screenshotMetadataInput, fallbackTakenAt time
 	}, ""
 }
 
-func buildScreenshotItem(
-	store storage.Store,
-	id pgtype.UUID,
-	uploaderID pgtype.UUID,
-	title, caption, objectKey, thumbKey string,
-	width, height int32,
-	takenAt, createdAt pgtype.Timestamptz,
-	dimension pgtype.Text,
-	coordX, coordY, coordZ pgtype.Int4,
-	minecraftID pgtype.UUID,
-	username string,
-	user *auth.SessionUser,
-	authenticated bool,
-) ScreenshotItem {
+func buildScreenshotItem(store storage.Store, sc database.Screenshot, uploader Player, user *auth.SessionUser) ScreenshotItem {
 	var imageURL, thumbURL string
 	if store != nil {
-		imageURL = store.PublicURL(objectKey)
-		thumbURL = store.PublicURL(thumbKey)
+		imageURL = store.PublicURL(sc.ObjectKey)
+		thumbURL = store.PublicURL(sc.ThumbKey)
 	}
 	var coords *ScreenshotCoordinates
-	if coordX.Valid && coordZ.Valid {
-		coords = &ScreenshotCoordinates{
-			X: coordX.Int32,
-			Z: coordZ.Int32,
-		}
-		if coordY.Valid {
-			y := coordY.Int32
+	if sc.CoordX.Valid && sc.CoordZ.Valid {
+		coords = &ScreenshotCoordinates{X: sc.CoordX.Int32, Z: sc.CoordZ.Int32}
+		if sc.CoordY.Valid {
+			y := sc.CoordY.Int32
 			coords.Y = &y
 		}
 	}
 	return ScreenshotItem{
-		ID:          auth.FormatUUID(id),
-		Title:       title,
-		Caption:     caption,
+		ID:          auth.FormatUUID(sc.ScreenshotID),
+		Title:       sc.Title,
+		Caption:     sc.Caption,
 		ImageURL:    imageURL,
 		ThumbURL:    thumbURL,
-		Width:       width,
-		Height:      height,
-		TakenAt:     takenAt,
-		CreatedAt:   createdAt,
-		Dimension:   pgTextPtr(dimension),
+		Width:       sc.Width,
+		Height:      sc.Height,
+		TakenAt:     sc.TakenAt,
+		CreatedAt:   sc.CreatedAt,
+		Dimension:   pgTextPtr(sc.Dimension),
 		Coordinates: coords,
-		Uploader:    Player{MinecraftID: minecraftID, Username: username},
-		CanManage:   authenticated && user.CanManageOwner(uploaderID),
+		Uploader:    uploader,
+		CanManage:   user.CanManageOwner(sc.UploaderID),
 	}
+}
+
+// setViewerCacheHeaders marks a response that varies by session cookie as uncacheable
+// (noStore) or revalidate-only.
+func setViewerCacheHeaders(w http.ResponseWriter, noStore bool) {
+	w.Header().Add("Vary", "Cookie")
+	if noStore {
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		w.Header().Set("Cache-Control", "private, no-cache")
+	}
+}
+
+// loadManagedScreenshot resolves the signed-in user and the screenshot named in the path,
+// writing the error response itself when the caller may not go on to edit or delete it.
+func (h *ScreenshotsHandler) loadManagedScreenshot(w http.ResponseWriter, r *http.Request, action, verb string) (*auth.SessionUser, database.GetScreenshotByIDRow, bool) {
+	var none database.GetScreenshotByIDRow
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		respond.WithError(w, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
+		return nil, none, false
+	}
+
+	id, err := auth.ParseUUID(strings.TrimSpace(r.PathValue("id")))
+	if err != nil {
+		respond.WithError(w, http.StatusBadRequest, "validation_error", "Invalid screenshot ID.")
+		return nil, none, false
+	}
+
+	existing, err := h.queries.GetScreenshotByID(r.Context(), id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		respond.WithError(w, http.StatusNotFound, "screenshot_not_found", "Screenshot not found.")
+		return nil, none, false
+	}
+	if err != nil {
+		serverError(w, h.logger, "error loading screenshot for "+action, err)
+		return nil, none, false
+	}
+
+	if !user.CanManageOwner(existing.Screenshot.UploaderID) {
+		respond.WithError(w, http.StatusForbidden, "forbidden", "You do not have permission to "+verb+" this screenshot.")
+		return nil, none, false
+	}
+	return user, existing, true
 }
 
 func (h *ScreenshotsHandler) GetScreenshotsPageHandler(w http.ResponseWriter, r *http.Request) {
@@ -270,12 +298,7 @@ func (h *ScreenshotsHandler) GetScreenshotsPageHandler(w http.ResponseWriter, r 
 		}
 		items = make([]ScreenshotItem, 0, len(rows))
 		for _, row := range rows {
-			items = append(items, buildScreenshotItem(
-				h.store, row.ScreenshotID, row.UploaderID, row.Title, row.Caption,
-				row.ObjectKey, row.ThumbKey, row.Width, row.Height, row.TakenAt, row.CreatedAt,
-				row.Dimension, row.CoordX, row.CoordY, row.CoordZ, row.MinecraftID, row.Username,
-				user, authenticated,
-			))
+			items = append(items, buildScreenshotItem(h.store, row.Screenshot, Player{MinecraftID: row.MinecraftID, Username: row.Username}, user))
 		}
 	} else {
 		rows, err := h.queries.GetPageOfScreenshots(r.Context(), database.GetPageOfScreenshotsParams{
@@ -293,21 +316,11 @@ func (h *ScreenshotsHandler) GetScreenshotsPageHandler(w http.ResponseWriter, r 
 		}
 		items = make([]ScreenshotItem, 0, len(rows))
 		for _, row := range rows {
-			items = append(items, buildScreenshotItem(
-				h.store, row.ScreenshotID, row.UploaderID, row.Title, row.Caption,
-				row.ObjectKey, row.ThumbKey, row.Width, row.Height, row.TakenAt, row.CreatedAt,
-				row.Dimension, row.CoordX, row.CoordY, row.CoordZ, row.MinecraftID, row.Username,
-				user, authenticated,
-			))
+			items = append(items, buildScreenshotItem(h.store, row.Screenshot, Player{MinecraftID: row.MinecraftID, Username: row.Username}, user))
 		}
 	}
 
-	w.Header().Add("Vary", "Cookie")
-	if authenticated {
-		w.Header().Set("Cache-Control", "no-store")
-	} else {
-		w.Header().Set("Cache-Control", "private, no-cache")
-	}
+	setViewerCacheHeaders(w, authenticated)
 
 	respond.WithJSON(w, http.StatusOK, struct {
 		Screenshots []ScreenshotItem `json:"screenshots"`
@@ -336,19 +349,9 @@ func (h *ScreenshotsHandler) GetScreenshotByIDHandler(w http.ResponseWriter, r *
 	}
 
 	user, authenticated := auth.UserFromContext(r.Context())
-	w.Header().Add("Vary", "Cookie")
-	if authenticated {
-		w.Header().Set("Cache-Control", "no-store")
-	} else {
-		w.Header().Set("Cache-Control", "private, no-cache")
-	}
+	setViewerCacheHeaders(w, authenticated)
 
-	respond.WithJSON(w, http.StatusOK, buildScreenshotItem(
-		h.store, row.ScreenshotID, row.UploaderID, row.Title, row.Caption,
-		row.ObjectKey, row.ThumbKey, row.Width, row.Height, row.TakenAt, row.CreatedAt,
-		row.Dimension, row.CoordX, row.CoordY, row.CoordZ, row.MinecraftID, row.Username,
-		user, authenticated,
-	))
+	respond.WithJSON(w, http.StatusOK, buildScreenshotItem(h.store, row.Screenshot, Player{MinecraftID: row.MinecraftID, Username: row.Username}, user))
 }
 
 func (h *ScreenshotsHandler) CreateScreenshotHandler(w http.ResponseWriter, r *http.Request) {
@@ -449,39 +452,12 @@ func (h *ScreenshotsHandler) CreateScreenshotHandler(w http.ResponseWriter, r *h
 	// Best-effort cleanup of staging objects now that final immutable copies are committed.
 	deleteStoredKeys(r.Context(), h.store, h.logger, promoted.pending.ObjectKey, promoted.pending.ThumbKey)
 
-	respond.WithJSON(w, http.StatusCreated, buildScreenshotItem(
-		h.store, created.ScreenshotID, created.UploaderID, created.Title, created.Caption,
-		created.ObjectKey, created.ThumbKey, created.Width, created.Height, created.TakenAt, created.CreatedAt,
-		created.Dimension, created.CoordX, created.CoordY, created.CoordZ, user.MinecraftID, user.MinecraftUsername,
-		user, true,
-	))
+	respond.WithJSON(w, http.StatusCreated, buildScreenshotItem(h.store, created, Player{MinecraftID: user.MinecraftID, Username: user.MinecraftUsername}, user))
 }
 
 func (h *ScreenshotsHandler) UpdateScreenshotHandler(w http.ResponseWriter, r *http.Request) {
-	user, ok := auth.UserFromContext(r.Context())
+	user, existing, ok := h.loadManagedScreenshot(w, r, "update", "edit")
 	if !ok {
-		respond.WithError(w, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
-		return
-	}
-
-	id, err := auth.ParseUUID(strings.TrimSpace(r.PathValue("id")))
-	if err != nil {
-		respond.WithError(w, http.StatusBadRequest, "validation_error", "Invalid screenshot ID.")
-		return
-	}
-
-	existing, err := h.queries.GetScreenshotByID(r.Context(), id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		respond.WithError(w, http.StatusNotFound, "screenshot_not_found", "Screenshot not found.")
-		return
-	}
-	if err != nil {
-		serverError(w, h.logger, "error loading screenshot for update", err)
-		return
-	}
-
-	if !user.CanManageOwner(existing.UploaderID) {
-		respond.WithError(w, http.StatusForbidden, "forbidden", "You do not have permission to edit this screenshot.")
 		return
 	}
 
@@ -491,8 +467,8 @@ func (h *ScreenshotsHandler) UpdateScreenshotHandler(w http.ResponseWriter, r *h
 	}
 
 	fallbackTakenAt := h.now().UTC()
-	if existing.TakenAt.Valid {
-		fallbackTakenAt = existing.TakenAt.Time.UTC()
+	if existing.Screenshot.TakenAt.Valid {
+		fallbackTakenAt = existing.Screenshot.TakenAt.Time.UTC()
 	}
 	meta, errMsg := validateScreenshotMetadata(req, fallbackTakenAt)
 	if errMsg != "" {
@@ -502,7 +478,7 @@ func (h *ScreenshotsHandler) UpdateScreenshotHandler(w http.ResponseWriter, r *h
 
 	nowTS := pgtype.Timestamptz{Time: h.now().UTC(), Valid: true}
 	updated, err := h.queries.UpdateScreenshot(r.Context(), database.UpdateScreenshotParams{
-		ScreenshotID: existing.ScreenshotID,
+		ScreenshotID: existing.Screenshot.ScreenshotID,
 		Title:        meta.title,
 		Caption:      meta.caption,
 		TakenAt:      meta.takenAt,
@@ -521,47 +497,20 @@ func (h *ScreenshotsHandler) UpdateScreenshotHandler(w http.ResponseWriter, r *h
 		return
 	}
 
-	respond.WithJSON(w, http.StatusOK, buildScreenshotItem(
-		h.store, updated.ScreenshotID, updated.UploaderID, updated.Title, updated.Caption,
-		updated.ObjectKey, updated.ThumbKey, updated.Width, updated.Height, updated.TakenAt, updated.CreatedAt,
-		updated.Dimension, updated.CoordX, updated.CoordY, updated.CoordZ, existing.MinecraftID, existing.Username,
-		user, true,
-	))
+	respond.WithJSON(w, http.StatusOK, buildScreenshotItem(h.store, updated, Player{MinecraftID: existing.MinecraftID, Username: existing.Username}, user))
 }
 
 func (h *ScreenshotsHandler) DeleteScreenshotHandler(w http.ResponseWriter, r *http.Request) {
-	user, ok := auth.UserFromContext(r.Context())
+	_, existing, ok := h.loadManagedScreenshot(w, r, "delete", "delete")
 	if !ok {
-		respond.WithError(w, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
 		return
 	}
 
-	id, err := auth.ParseUUID(strings.TrimSpace(r.PathValue("id")))
-	if err != nil {
-		respond.WithError(w, http.StatusBadRequest, "validation_error", "Invalid screenshot ID.")
-		return
-	}
-
-	existing, err := h.queries.GetScreenshotByID(r.Context(), id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		respond.WithError(w, http.StatusNotFound, "screenshot_not_found", "Screenshot not found.")
-		return
-	}
-	if err != nil {
-		serverError(w, h.logger, "error loading screenshot for delete", err)
-		return
-	}
-
-	if !user.CanManageOwner(existing.UploaderID) {
-		respond.WithError(w, http.StatusForbidden, "forbidden", "You do not have permission to delete this screenshot.")
-		return
-	}
-
-	if err := h.queries.DeleteScreenshot(r.Context(), existing.ScreenshotID); err != nil {
+	if err := h.queries.DeleteScreenshot(r.Context(), existing.Screenshot.ScreenshotID); err != nil {
 		serverError(w, h.logger, "error deleting screenshot", err)
 		return
 	}
 
-	deleteStoredKeys(r.Context(), h.store, h.logger, existing.ObjectKey, existing.ThumbKey)
+	deleteStoredKeys(r.Context(), h.store, h.logger, existing.Screenshot.ObjectKey, existing.Screenshot.ThumbKey)
 	w.WriteHeader(http.StatusNoContent)
 }

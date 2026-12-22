@@ -1,15 +1,6 @@
 -- name: GetUserByID :one
 SELECT
-  u.user_id,
-  u.discord_id,
-  u.discord_username,
-  u.discord_global_name,
-  u.discord_avatar,
-  u.role,
-  u.player_id,
-  u.theme_preference,
-  u.created_at,
-  u.updated_at,
+  u.*,
   p.minecraft_id,
   p.username AS player_username
 FROM users AS u
@@ -19,16 +10,7 @@ WHERE u.user_id = $1;
 
 -- name: GetUserByDiscordID :one
 SELECT
-  u.user_id,
-  u.discord_id,
-  u.discord_username,
-  u.discord_global_name,
-  u.discord_avatar,
-  u.role,
-  u.player_id,
-  u.theme_preference,
-  u.created_at,
-  u.updated_at,
+  u.*,
   p.minecraft_id,
   p.username AS player_username
 FROM users AS u
@@ -59,17 +41,7 @@ INSERT INTO users (
   updated_at
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING
-  user_id,
-  discord_id,
-  discord_username,
-  discord_global_name,
-  discord_avatar,
-  role,
-  player_id,
-  theme_preference,
-  created_at,
-  updated_at;
+RETURNING *;
 
 -- name: UpdateUserDiscordProfile :one
 UPDATE users
@@ -80,17 +52,7 @@ SET
   role = CASE WHEN sqlc.arg(promote_admin)::boolean THEN 'admin' ELSE role END,
   updated_at = $5
 WHERE user_id = $1
-RETURNING
-  user_id,
-  discord_id,
-  discord_username,
-  discord_global_name,
-  discord_avatar,
-  role,
-  player_id,
-  theme_preference,
-  created_at,
-  updated_at;
+RETURNING *;
 
 -- name: UpdateUserThemePreference :one
 UPDATE users
@@ -121,30 +83,11 @@ SET
   player_id = $3,
   updated_at = $4
 WHERE user_id = $1
-RETURNING
-  user_id,
-  discord_id,
-  discord_username,
-  discord_global_name,
-  discord_avatar,
-  role,
-  player_id,
-  theme_preference,
-  created_at,
-  updated_at;
+RETURNING *;
 
 -- name: ListUsersWithPlayers :many
 SELECT
-  u.user_id,
-  u.discord_id,
-  u.discord_username,
-  u.discord_global_name,
-  u.discord_avatar,
-  u.role,
-  u.player_id,
-  u.theme_preference,
-  u.created_at,
-  u.updated_at,
+  u.*,
   p.minecraft_id,
   p.username AS player_username
 FROM users AS u
@@ -168,17 +111,7 @@ WHERE role = 'admin';
 SELECT pg_advisory_xact_lock(7042005);
 
 -- name: GetUserByIDForUpdate :one
-SELECT
-  user_id,
-  discord_id,
-  discord_username,
-  discord_global_name,
-  discord_avatar,
-  role,
-  player_id,
-  theme_preference,
-  created_at,
-  updated_at
+SELECT *
 FROM users
 WHERE user_id = $1
 FOR UPDATE;
@@ -202,14 +135,4 @@ SET
   discord_avatar = EXCLUDED.discord_avatar,
   role = CASE WHEN sqlc.arg(promote_admin)::boolean THEN 'admin' ELSE users.role END,
   updated_at = EXCLUDED.updated_at
-RETURNING
-  user_id,
-  discord_id,
-  discord_username,
-  discord_global_name,
-  discord_avatar,
-  role,
-  player_id,
-  theme_preference,
-  created_at,
-  updated_at;
+RETURNING *;

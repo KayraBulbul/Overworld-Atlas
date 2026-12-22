@@ -11,54 +11,15 @@ INSERT INTO applications (
   updated_at
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING
-  application_id,
-  user_id,
-  minecraft_username,
-  minecraft_uuid,
-  introduction,
-  rules_accepted_at,
-  status,
-  decision_reason,
-  admin_note,
-  reviewed_by,
-  reviewed_at,
-  created_at,
-  updated_at;
+RETURNING *;
 
 -- name: GetApplicationByID :one
-SELECT
-  application_id,
-  user_id,
-  minecraft_username,
-  minecraft_uuid,
-  introduction,
-  rules_accepted_at,
-  status,
-  decision_reason,
-  admin_note,
-  reviewed_by,
-  reviewed_at,
-  created_at,
-  updated_at
+SELECT *
 FROM applications
 WHERE application_id = $1;
 
 -- name: GetApplicationByIDForUpdate :one
-SELECT
-  application_id,
-  user_id,
-  minecraft_username,
-  minecraft_uuid,
-  introduction,
-  rules_accepted_at,
-  status,
-  decision_reason,
-  admin_note,
-  reviewed_by,
-  reviewed_at,
-  created_at,
-  updated_at
+SELECT *
 FROM applications
 WHERE application_id = $1
 FOR UPDATE;
@@ -96,19 +57,7 @@ WHERE status = 'pending';
 
 -- name: ListAdminApplications :many
 SELECT
-  a.application_id,
-  a.user_id,
-  a.minecraft_username,
-  a.minecraft_uuid,
-  a.introduction,
-  a.rules_accepted_at,
-  a.status,
-  a.decision_reason,
-  a.admin_note,
-  a.reviewed_by,
-  a.reviewed_at,
-  a.created_at,
-  a.updated_at,
+  a.*,
   u.discord_id,
   u.discord_username,
   u.discord_global_name,
@@ -133,19 +82,7 @@ LIMIT 100;
 
 -- name: GetAdminApplicationByID :one
 SELECT
-  a.application_id,
-  a.user_id,
-  a.minecraft_username,
-  a.minecraft_uuid,
-  a.introduction,
-  a.rules_accepted_at,
-  a.status,
-  a.decision_reason,
-  a.admin_note,
-  a.reviewed_by,
-  a.reviewed_at,
-  a.created_at,
-  a.updated_at,
+  a.*,
   u.discord_id,
   u.discord_username,
   u.discord_global_name,
@@ -174,20 +111,7 @@ SET
 WHERE
   application_id = $1
   AND status = 'pending'
-RETURNING
-  application_id,
-  user_id,
-  minecraft_username,
-  minecraft_uuid,
-  introduction,
-  rules_accepted_at,
-  status,
-  decision_reason,
-  admin_note,
-  reviewed_by,
-  reviewed_at,
-  created_at,
-  updated_at;
+RETURNING *;
 
 -- name: DenyApplication :one
 UPDATE applications
@@ -201,20 +125,7 @@ SET
 WHERE
   application_id = $1
   AND status = 'pending'
-RETURNING
-  application_id,
-  user_id,
-  minecraft_username,
-  minecraft_uuid,
-  introduction,
-  rules_accepted_at,
-  status,
-  decision_reason,
-  admin_note,
-  reviewed_by,
-  reviewed_at,
-  created_at,
-  updated_at;
+RETURNING *;
 
 -- name: WithdrawApplication :one
 UPDATE applications

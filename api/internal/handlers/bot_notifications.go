@@ -138,10 +138,6 @@ func (n *BotNotifier) EnqueueWithQueries(
 	})
 }
 
-func (n *BotNotifier) Enqueue(ctx context.Context, kind, dedupeKey string, payload any, now time.Time) error {
-	return n.EnqueueWithQueries(ctx, nil, kind, dedupeKey, payload, now)
-}
-
 func (n *BotNotifier) lookupPlayerDiscordID(ctx context.Context, q *database.Queries, playerID pgtype.UUID) (*string, error) {
 	target := n.resolveQueries(q)
 	if target == nil || !playerID.Valid {
@@ -229,31 +225,31 @@ func (n *BotNotifier) NotifyEventPublishedTx(
 	return n.EnqueueWithQueries(ctx, q, NotificationKindEventPublished, dedupeKey, payload, now)
 }
 
-func (n *BotNotifier) CancelPendingStoryNotificationsTx(ctx context.Context, q *database.Queries, storyID pgtype.UUID) error {
+// cancelPending deletes undelivered notifications whose dedupe key starts with any of
+// keyFormats, each a format string taking the entity's UUID.
+func (n *BotNotifier) cancelPending(ctx context.Context, q *database.Queries, id pgtype.UUID, keyFormats ...string) error {
 	target := n.resolveQueries(q)
-	if n == nil || target == nil || !storyID.Valid {
+	if n == nil || target == nil || !id.Valid {
 		return nil
 	}
-	return target.DeletePendingBotNotificationsByDedupePrefix(ctx, "story_published:"+auth.FormatUUID(storyID))
+	for _, format := range keyFormats {
+		if err := target.DeletePendingBotNotificationsByDedupePrefix(ctx, fmt.Sprintf(format, auth.FormatUUID(id))); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (n *BotNotifier) CancelPendingStoryNotificationsTx(ctx context.Context, q *database.Queries, storyID pgtype.UUID) error {
+	return n.cancelPending(ctx, q, storyID, "story_published:%s")
 }
 
 func (n *BotNotifier) CancelPendingEventRemindersTx(ctx context.Context, q *database.Queries, eventID pgtype.UUID) error {
-	target := n.resolveQueries(q)
-	if n == nil || target == nil || !eventID.Valid {
-		return nil
-	}
-	return target.DeletePendingBotNotificationsByDedupePrefix(ctx, "event_reminder_1h:"+auth.FormatUUID(eventID)+":")
+	return n.cancelPending(ctx, q, eventID, "event_reminder_1h:%s:")
 }
 
 func (n *BotNotifier) CancelPendingEventNotificationsTx(ctx context.Context, q *database.Queries, eventID pgtype.UUID) error {
-	target := n.resolveQueries(q)
-	if n == nil || target == nil || !eventID.Valid {
-		return nil
-	}
-	if err := target.DeletePendingBotNotificationsByDedupePrefix(ctx, "event_reminder_1h:"+auth.FormatUUID(eventID)+":"); err != nil {
-		return err
-	}
-	return target.DeletePendingBotNotificationsByDedupePrefix(ctx, "event_published:"+auth.FormatUUID(eventID))
+	return n.cancelPending(ctx, q, eventID, "event_reminder_1h:%s:", "event_published:%s")
 }
 
 func (n *BotNotifier) NotifyApplicationSubmittedTx(
@@ -276,47 +272,24 @@ func (n *BotNotifier) NotifyApplicationSubmittedTx(
 }
 
 func (n *BotNotifier) CancelPendingApplicationSubmittedTx(ctx context.Context, q *database.Queries, applicationID pgtype.UUID) error {
-	target := n.resolveQueries(q)
-	if n == nil || target == nil || !applicationID.Valid {
-		return nil
-	}
-	return target.DeletePendingBotNotificationsByDedupePrefix(ctx, "application_submitted:"+auth.FormatUUID(applicationID))
+	return n.cancelPending(ctx, q, applicationID, "application_submitted:%s")
 }
 
-func (n *BotNotifier) NotifyApplicationApprovedTx(
-	ctx context.Context,
-	q *database.Queries,
-	applicationID pgtype.UUID,
-	discordID, minecraftUsername string,
-	now time.Time,
-) error {
+func (n *BotNotifier) NotifyApplicationApprovedTx(ctx context.Context, q *database.Queries, applicationID pgtype.UUID, discordID, minecraftUsername string, now time.Time) error {
+	return n.notifyApplicationDecision(ctx, q, NotificationKindApplicationApproved, applicationID, discordID, minecraftUsername, now)
+}
+
+func (n *BotNotifier) NotifyApplicationDeniedTx(ctx context.Context, q *database.Queries, applicationID pgtype.UUID, discordID, minecraftUsername string, now time.Time) error {
+	return n.notifyApplicationDecision(ctx, q, NotificationKindApplicationDenied, applicationID, discordID, minecraftUsername, now)
+}
+
+// notifyApplicationDecision enqueues an approved/denied notice; kind doubles as the dedupe prefix.
+func (n *BotNotifier) notifyApplicationDecision(ctx context.Context, q *database.Queries, kind string, applicationID pgtype.UUID, discordID, minecraftUsername string, now time.Time) error {
 	if n == nil || !applicationID.Valid {
 		return nil
 	}
-	payload := applicationDecisionPayload{
-		DiscordID:         discordID,
-		MinecraftUsername: minecraftUsername,
-	}
-	dedupeKey := "application_approved:" + auth.FormatUUID(applicationID)
-	return n.EnqueueWithQueries(ctx, q, NotificationKindApplicationApproved, dedupeKey, payload, now)
-}
-
-func (n *BotNotifier) NotifyApplicationDeniedTx(
-	ctx context.Context,
-	q *database.Queries,
-	applicationID pgtype.UUID,
-	discordID, minecraftUsername string,
-	now time.Time,
-) error {
-	if n == nil || !applicationID.Valid {
-		return nil
-	}
-	payload := applicationDecisionPayload{
-		DiscordID:         discordID,
-		MinecraftUsername: minecraftUsername,
-	}
-	dedupeKey := "application_denied:" + auth.FormatUUID(applicationID)
-	return n.EnqueueWithQueries(ctx, q, NotificationKindApplicationDenied, dedupeKey, payload, now)
+	payload := applicationDecisionPayload{DiscordID: discordID, MinecraftUsername: minecraftUsername}
+	return n.EnqueueWithQueries(ctx, q, kind, kind+":"+auth.FormatUUID(applicationID), payload, now)
 }
 
 func (n *BotNotifier) EnqueueDueEventReminders(ctx context.Context, now time.Time, window time.Duration) error {
@@ -353,7 +326,7 @@ func (n *BotNotifier) EnqueueDueEventReminders(ctx context.Context, now time.Tim
 			},
 		}
 		dedupeKey := fmt.Sprintf("event_reminder_1h:%s:%d", auth.FormatUUID(ev.EventID), ev.StartDate.Time.UTC().Unix())
-		if err := n.Enqueue(ctx, NotificationKindEventReminder, dedupeKey, payload, utcNow); err != nil {
+		if err := n.EnqueueWithQueries(ctx, nil, NotificationKindEventReminder, dedupeKey, payload, utcNow); err != nil {
 			n.logger.Warn("failed to enqueue event reminder notification", "slug", ev.Slug, "error", err)
 		}
 	}

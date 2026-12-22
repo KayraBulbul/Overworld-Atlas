@@ -278,61 +278,6 @@ func (q *Queries) GetStoryByIDForUpdate(ctx context.Context, storyID pgtype.UUID
 	return i, err
 }
 
-const getStoryBySlug = `-- name: GetStoryBySlug :one
-SELECT
-  s.slug,
-  s.title,
-  s.excerpt,
-  s.body,
-  s.published_at,
-  s.updated_at,
-  s.cover_object_key,
-  s.cover_thumb_key,
-  s.cover_width,
-  s.cover_height,
-  p.minecraft_id,
-  p.username
-FROM stories AS s
-JOIN players AS p
-  ON s.author_id = p.player_id
-WHERE s.slug = $1 AND s.is_published = TRUE
-`
-
-type GetStoryBySlugRow struct {
-	Slug           string             `json:"slug"`
-	Title          string             `json:"title"`
-	Excerpt        string             `json:"excerpt"`
-	Body           string             `json:"body"`
-	PublishedAt    pgtype.Timestamptz `json:"published_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
-	CoverObjectKey pgtype.Text        `json:"cover_object_key"`
-	CoverThumbKey  pgtype.Text        `json:"cover_thumb_key"`
-	CoverWidth     pgtype.Int4        `json:"cover_width"`
-	CoverHeight    pgtype.Int4        `json:"cover_height"`
-	MinecraftID    pgtype.UUID        `json:"minecraft_id"`
-	Username       string             `json:"username"`
-}
-
-func (q *Queries) GetStoryBySlug(ctx context.Context, slug string) (GetStoryBySlugRow, error) {
-	row := q.db.QueryRow(ctx, getStoryBySlug, slug)
-	var i GetStoryBySlugRow
-	err := row.Scan(
-		&i.Slug,
-		&i.Title,
-		&i.Excerpt,
-		&i.Body,
-		&i.PublishedAt,
-		&i.UpdatedAt,
-		&i.CoverObjectKey,
-		&i.CoverThumbKey,
-		&i.CoverWidth,
-		&i.CoverHeight,
-		&i.MinecraftID,
-		&i.Username,
-	)
-	return i, err
-}
-
 const getStoryBySlugAnyStatus = `-- name: GetStoryBySlugAnyStatus :one
 SELECT
   s.story_id,

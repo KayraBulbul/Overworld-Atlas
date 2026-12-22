@@ -38,17 +38,7 @@ INSERT INTO users (
   updated_at
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING
-  user_id,
-  discord_id,
-  discord_username,
-  discord_global_name,
-  discord_avatar,
-  role,
-  player_id,
-  theme_preference,
-  created_at,
-  updated_at
+RETURNING user_id, discord_id, discord_username, discord_global_name, discord_avatar, role, player_id, theme_preference, created_at, updated_at
 `
 
 type CreateUserParams struct {
@@ -95,16 +85,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 
 const getUserByDiscordID = `-- name: GetUserByDiscordID :one
 SELECT
-  u.user_id,
-  u.discord_id,
-  u.discord_username,
-  u.discord_global_name,
-  u.discord_avatar,
-  u.role,
-  u.player_id,
-  u.theme_preference,
-  u.created_at,
-  u.updated_at,
+  u.user_id, u.discord_id, u.discord_username, u.discord_global_name, u.discord_avatar, u.role, u.player_id, u.theme_preference, u.created_at, u.updated_at,
   p.minecraft_id,
   p.username AS player_username
 FROM users AS u
@@ -150,16 +131,7 @@ func (q *Queries) GetUserByDiscordID(ctx context.Context, discordID string) (Get
 
 const getUserByID = `-- name: GetUserByID :one
 SELECT
-  u.user_id,
-  u.discord_id,
-  u.discord_username,
-  u.discord_global_name,
-  u.discord_avatar,
-  u.role,
-  u.player_id,
-  u.theme_preference,
-  u.created_at,
-  u.updated_at,
+  u.user_id, u.discord_id, u.discord_username, u.discord_global_name, u.discord_avatar, u.role, u.player_id, u.theme_preference, u.created_at, u.updated_at,
   p.minecraft_id,
   p.username AS player_username
 FROM users AS u
@@ -204,17 +176,7 @@ func (q *Queries) GetUserByID(ctx context.Context, userID pgtype.UUID) (GetUserB
 }
 
 const getUserByIDForUpdate = `-- name: GetUserByIDForUpdate :one
-SELECT
-  user_id,
-  discord_id,
-  discord_username,
-  discord_global_name,
-  discord_avatar,
-  role,
-  player_id,
-  theme_preference,
-  created_at,
-  updated_at
+SELECT user_id, discord_id, discord_username, discord_global_name, discord_avatar, role, player_id, theme_preference, created_at, updated_at
 FROM users
 WHERE user_id = $1
 FOR UPDATE
@@ -269,16 +231,7 @@ func (q *Queries) GetUserByPlayerID(ctx context.Context, playerID pgtype.UUID) (
 
 const listUsersWithPlayers = `-- name: ListUsersWithPlayers :many
 SELECT
-  u.user_id,
-  u.discord_id,
-  u.discord_username,
-  u.discord_global_name,
-  u.discord_avatar,
-  u.role,
-  u.player_id,
-  u.theme_preference,
-  u.created_at,
-  u.updated_at,
+  u.user_id, u.discord_id, u.discord_username, u.discord_global_name, u.discord_avatar, u.role, u.player_id, u.theme_preference, u.created_at, u.updated_at,
   p.minecraft_id,
   p.username AS player_username
 FROM users AS u
@@ -358,17 +311,7 @@ SET
   player_id = $3,
   updated_at = $4
 WHERE user_id = $1
-RETURNING
-  user_id,
-  discord_id,
-  discord_username,
-  discord_global_name,
-  discord_avatar,
-  role,
-  player_id,
-  theme_preference,
-  created_at,
-  updated_at
+RETURNING user_id, discord_id, discord_username, discord_global_name, discord_avatar, role, player_id, theme_preference, created_at, updated_at
 `
 
 type UpdateUserAdminFieldsParams struct {
@@ -410,17 +353,7 @@ SET
   role = CASE WHEN $6::boolean THEN 'admin' ELSE role END,
   updated_at = $5
 WHERE user_id = $1
-RETURNING
-  user_id,
-  discord_id,
-  discord_username,
-  discord_global_name,
-  discord_avatar,
-  role,
-  player_id,
-  theme_preference,
-  created_at,
-  updated_at
+RETURNING user_id, discord_id, discord_username, discord_global_name, discord_avatar, role, player_id, theme_preference, created_at, updated_at
 `
 
 type UpdateUserDiscordProfileParams struct {
@@ -538,17 +471,7 @@ SET
   discord_avatar = EXCLUDED.discord_avatar,
   role = CASE WHEN $8::boolean THEN 'admin' ELSE users.role END,
   updated_at = EXCLUDED.updated_at
-RETURNING
-  user_id,
-  discord_id,
-  discord_username,
-  discord_global_name,
-  discord_avatar,
-  role,
-  player_id,
-  theme_preference,
-  created_at,
-  updated_at
+RETURNING user_id, discord_id, discord_username, discord_global_name, discord_avatar, role, player_id, theme_preference, created_at, updated_at
 `
 
 type UpsertUserForApplyParams struct {

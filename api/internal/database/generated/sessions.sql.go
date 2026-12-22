@@ -21,13 +21,7 @@ INSERT INTO sessions (
   created_at
 )
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING
-  session_id,
-  user_id,
-  token_hash,
-  expires_at,
-  last_seen_at,
-  created_at
+RETURNING session_id, user_id, token_hash, expires_at, last_seen_at, created_at
 `
 
 type CreateSessionParams struct {

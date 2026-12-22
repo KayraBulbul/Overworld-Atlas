@@ -119,9 +119,7 @@ func (m *SessionManager) SetOAuthSigningSecret(secret string) {
 		return
 	}
 	sum := sha256.Sum256([]byte("oa-oauth-cookie-v1:" + trimmed))
-	key := make([]byte, len(sum))
-	copy(key, sum[:])
-	m.oauthSigningKey = key
+	m.oauthSigningKey = sum[:]
 }
 
 // SignOAuthPayload encodes raw payload bytes and appends an HMAC-SHA256 signature.
@@ -190,17 +188,13 @@ func HashToken(raw string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SetSessionCookie writes a host-only (no Domain attribute), HttpOnly, SameSite=Lax cookie.
-func (m *SessionManager) SetSessionCookie(w http.ResponseWriter, rawToken string, expiresAt time.Time) {
-	maxAge := int(expiresAt.Sub(m.now()).Seconds())
-	if maxAge < 0 {
-		maxAge = 0
-	}
+// writeCookie sets a host-only (no Domain attribute), HttpOnly, SameSite=Lax cookie.
+func (m *SessionManager) writeCookie(w http.ResponseWriter, name, value string, expires time.Time, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     m.SessionCookieName(),
-		Value:    rawToken,
+		Name:     name,
+		Value:    value,
 		Path:     "/",
-		Expires:  expiresAt.UTC(),
+		Expires:  expires.UTC(),
 		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   m.secure,
@@ -208,47 +202,21 @@ func (m *SessionManager) SetSessionCookie(w http.ResponseWriter, rawToken string
 	})
 }
 
-// ClearSessionCookie removes the host-only session cookie.
+func (m *SessionManager) SetSessionCookie(w http.ResponseWriter, rawToken string, expiresAt time.Time) {
+	m.writeCookie(w, m.SessionCookieName(), rawToken, expiresAt, max(0, int(expiresAt.Sub(m.now()).Seconds())))
+}
+
 func (m *SessionManager) ClearSessionCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     m.SessionCookieName(),
-		Value:    "",
-		Path:     "/",
-		Expires:  time.Unix(0, 0).UTC(),
-		MaxAge:   -1,
-		HttpOnly: true,
-		Secure:   m.secure,
-		SameSite: http.SameSiteLaxMode,
-	})
+	m.writeCookie(w, m.SessionCookieName(), "", time.Unix(0, 0), -1)
 }
 
-// SetOAuthCookie stores a short-lived host-only OAuth state/PKCE payload cookie.
+// SetOAuthCookie stores a short-lived OAuth state/PKCE payload cookie.
 func (m *SessionManager) SetOAuthCookie(w http.ResponseWriter, value string, maxAge time.Duration) {
-	expiresAt := m.now().Add(maxAge)
-	http.SetCookie(w, &http.Cookie{
-		Name:     m.OAuthCookieName(),
-		Value:    value,
-		Path:     "/",
-		Expires:  expiresAt.UTC(),
-		MaxAge:   int(maxAge.Seconds()),
-		HttpOnly: true,
-		Secure:   m.secure,
-		SameSite: http.SameSiteLaxMode,
-	})
+	m.writeCookie(w, m.OAuthCookieName(), value, m.now().Add(maxAge), int(maxAge.Seconds()))
 }
 
-// ClearOAuthCookie removes the short-lived OAuth state cookie.
 func (m *SessionManager) ClearOAuthCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     m.OAuthCookieName(),
-		Value:    "",
-		Path:     "/",
-		Expires:  time.Unix(0, 0).UTC(),
-		MaxAge:   -1,
-		HttpOnly: true,
-		Secure:   m.secure,
-		SameSite: http.SameSiteLaxMode,
-	})
+	m.writeCookie(w, m.OAuthCookieName(), "", time.Unix(0, 0), -1)
 }
 
 // ReadSessionToken reads the opaque session token from the request cookie if present.
@@ -258,6 +226,13 @@ func (m *SessionManager) ReadSessionToken(r *http.Request) (string, bool) {
 		return "", false
 	}
 	return cookie.Value, true
+}
+
+func textPtr(v pgtype.Text) *string {
+	if !v.Valid {
+		return nil
+	}
+	return &v.String
 }
 
 // OptionalAuth loads the session user into the request context when a valid cookie is present.
@@ -300,28 +275,17 @@ func (m *SessionManager) OptionalAuth(next http.Handler) http.Handler {
 		}
 
 		user := &SessionUser{
-			SessionID:       row.SessionID,
-			UserID:          row.UserID,
-			DiscordID:       row.DiscordID,
-			DiscordUsername: row.DiscordUsername,
-			Role:            row.Role,
-			PlayerID:        row.PlayerID,
-			MinecraftID:     row.MinecraftID,
-		}
-		if row.DiscordGlobalName.Valid {
-			v := row.DiscordGlobalName.String
-			user.DiscordGlobalName = &v
-		}
-		if row.DiscordAvatar.Valid {
-			v := row.DiscordAvatar.String
-			user.DiscordAvatar = &v
-		}
-		if row.PlayerUsername.Valid {
-			user.MinecraftUsername = row.PlayerUsername.String
-		}
-		if row.ThemePreference.Valid {
-			v := row.ThemePreference.String
-			user.ThemePreference = &v
+			SessionID:         row.SessionID,
+			UserID:            row.UserID,
+			DiscordID:         row.DiscordID,
+			DiscordUsername:   row.DiscordUsername,
+			DiscordGlobalName: textPtr(row.DiscordGlobalName),
+			DiscordAvatar:     textPtr(row.DiscordAvatar),
+			Role:              row.Role,
+			PlayerID:          row.PlayerID,
+			MinecraftID:       row.MinecraftID,
+			MinecraftUsername: row.PlayerUsername.String,
+			ThemePreference:   textPtr(row.ThemePreference),
 		}
 
 		next.ServeHTTP(w, r.WithContext(WithUser(r.Context(), user)))

@@ -100,21 +100,31 @@ func toPGText(v *string) pgtype.Text {
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	return decodeJSONBody(w, r, dst, false)
+}
+
+// decodeOptionalJSON is decodeJSON for endpoints where an absent body means "all defaults".
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	return r.Body == nil || r.ContentLength == 0 || decodeJSONBody(w, r, dst, true)
+}
+
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any, optional bool) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 
 	if err := dec.Decode(dst); err != nil {
 		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
+		switch {
+		case errors.Is(err, io.EOF) && optional:
+			return true
+		case errors.As(err, &maxBytesErr):
 			respond.WithError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Request body is too large.")
-			return false
-		}
-		if errors.Is(err, io.EOF) {
+		case errors.Is(err, io.EOF):
 			respond.WithError(w, http.StatusBadRequest, "validation_error", "Request body is required.")
-			return false
+		default:
+			respond.WithError(w, http.StatusBadRequest, "validation_error", "Invalid JSON request body.")
 		}
-		respond.WithError(w, http.StatusBadRequest, "validation_error", "Invalid JSON request body.")
 		return false
 	}
 
